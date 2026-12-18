@@ -1,3 +1,5 @@
+#include <QPainter>
+#include <QPdfWriter>
 #include <QPointer>
 #include <QtTest>
 #include <QSaveFile>
@@ -38,6 +40,7 @@
 #include "frontmatterwriter.h"
 #include "coverrenderer.h"
 #include "graphitem.h"
+#include "referenceimage.h"
 #include "workspace.h"
 #include "snapshots.h"
 #include "templates.h"
@@ -230,6 +233,123 @@ class CorvusTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void readsImageBesideEditableNote() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Ridge.md");
+        writeFile(path, "Ridge");
+        QImage image(800, 600, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        const auto url = QUrl::fromLocalFile(dir.filePath("Map.png"));
+        QVERIFY(image.save(url.toLocalFile()));
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        auto *workspace = workspaceOf(notes);
+        QMimeData mime;
+        mime.setUrls({url});
+        const auto point = editor->mapToScene(QPointF(3, 5));
+        QDragEnterEvent enter(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(notes.window, &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent drop(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(notes.window, &drop);
+        QVERIFY(drop.isAccepted());
+        QCOMPARE(workspace->panes().size(), 2);
+        QCOMPARE(workspace->activePane(), 1);
+        QVERIFY(notes.pane());
+        QCOMPARE(notes.pane()->objectName(), "referencePane");
+        QTRY_VERIFY(notes.pane()->property("ready").toBool());
+        QTest::keyClick(notes.window, Qt::Key_B, Qt::ControlModifier);
+        QTest::keyClick(notes.window, Qt::Key_X);
+        QCOMPARE(editor->property("text").toString(), "Ridge");
+        workspace->focusPane(0);
+        editor->forceActiveFocus();
+        QTest::keyClick(notes.window, Qt::Key_End);
+        QTest::keyClick(notes.window, Qt::Key_X);
+        QCOMPARE(editor->property("text").toString(), "Ridgex");
+        workspace->openReference(url);
+        QCOMPARE(workspace->panes().size(), 2);
+        QTest::keyClick(notes.window, Qt::Key_W, Qt::ControlModifier);
+        QTRY_COMPARE(workspace->panes().size(), 1);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void restoresImageReference() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Field.md");
+        writeFile(path, "Field");
+        QImage image(1200, 900, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        const auto url = QUrl::fromLocalFile(dir.filePath("Field.png"));
+        QVERIFY(image.save(url.toLocalFile()));
+        {
+            NotesWindow notes(dir.path());
+            QVERIFY(notes.ok);
+            notes.keepUiState = true;
+            QVERIFY(notes.open(path));
+            workspaceOf(notes)->openReference(url);
+            QTRY_VERIFY(notes.pane() && notes.pane()->property("ready").toBool());
+            QTest::keyClick(notes.window, Qt::Key_Equal, Qt::ControlModifier);
+            auto *imageView = findInWindow<QQuickItem *>(notes.window, "imageReference");
+            QVERIFY(imageView);
+            QVERIFY(imageView->property("zoom").toReal() > 0);
+            QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+        }
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *workspace = workspaceOf(notes);
+        QCOMPARE(workspace->panes().size(), 2);
+        QCOMPARE(workspace->activeBackend()->fileUrl(), url);
+        QTRY_VERIFY(notes.pane() && notes.pane()->property("ready").toBool());
+        auto *imageView = findInWindow<QQuickItem *>(notes.window, "imageReference");
+        QVERIFY(imageView);
+        QVERIFY(imageView->property("zoom").toReal() > 0);
+        workspace->focusPane(0);
+        QCOMPARE(notes.currentPath(), path);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void readsPdfAndReportsCorruption() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Paper.pdf");
+        {
+            QPdfWriter writer(path);
+            QPainter painter(&writer);
+            painter.drawText(100, 200, "Field notes");
+            QVERIFY(writer.newPage());
+            painter.drawText(100, 200, "References");
+        }
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *workspace = workspaceOf(notes);
+        workspace->openReference(QUrl::fromLocalFile(path));
+        QVERIFY(notes.pane());
+        QTRY_VERIFY(notes.pane()->property("ready").toBool() || !notes.pane()->property("errorText").toString().isEmpty());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+        if (notes.pane()->property("errorText").toString().contains("qt6-webengine"))
+            QSKIP("QtQuick.Pdf unavailable");
+        QVERIFY(notes.pane()->property("ready").toBool());
+        auto *view = findInWindow<QQuickItem *>(notes.window, "pdfReference");
+        QVERIFY(view);
+        QCOMPARE(view->property("pages").toInt(), 2);
+        auto *input = findInWindow<QQuickItem *>(notes.pane(), "referencePageInput");
+        QVERIFY(input);
+        input->forceActiveFocus();
+        QTest::keyClick(notes.window, Qt::Key_2);
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(view->property("page").toInt(), 1);
+        const auto bad = dir.filePath("Broken.pdf");
+        writeFile(bad, "not a PDF");
+        workspace->openReference(QUrl::fromLocalFile(bad));
+        QCOMPARE(workspace->panes().size(), 2);
+        QTRY_VERIFY(!notes.pane()->property("errorText").toString().isEmpty());
+        QVERIFY(!notes.pane()->property("ready").toBool());
+        workspace->openReference(QUrl::fromLocalFile(dir.filePath("Missing.png")));
+        QTRY_VERIFY(!notes.pane()->property("errorText").toString().isEmpty());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void splitsMovesAndRestoresPanes() {
         const auto organization = QCoreApplication::organizationName();
         const auto restore = qScopeGuard([organization] { QCoreApplication::setOrganizationName(organization); });
@@ -590,6 +710,7 @@ private slots:
         qmlRegisterType<FrontmatterWriter>("Corvus.Editor", 1, 0, "FrontmatterWriter");
         CoverRenderer::registerTypes();
         qmlRegisterType<GraphItem>("Corvus.Editor", 1, 0, "GraphItem");
+        qmlRegisterType<ReferenceImage>("Corvus.Editor", 1, 0, "ReferenceImage");
         QCoreApplication::setApplicationVersion(QStringLiteral("1.2.3-test"));
         QStandardPaths::setTestModeEnabled(true);
         QVERIFY(m_settingsDirectory.isValid());
@@ -2907,10 +3028,10 @@ private slots:
         QMimeData mime;
         mime.setUrls({QUrl::fromLocalFile(dir.filePath("photo.png"))});
         const auto point = notes.editor()->mapToScene(QPointF(3, 5));
-        QDragEnterEvent enter(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QDragEnterEvent enter(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::ShiftModifier);
         QCoreApplication::sendEvent(notes.window, &enter);
         QVERIFY(enter.isAccepted());
-        QDropEvent drop(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QDropEvent drop(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::ShiftModifier);
         QCoreApplication::sendEvent(notes.window, &drop);
         QVERIFY(drop.isAccepted());
         QCOMPARE(notes.editor()->property("text").toString().count("![["), 2);
