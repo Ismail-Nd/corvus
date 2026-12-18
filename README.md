@@ -19,6 +19,10 @@ The sidebar and its folded sections, the inspector and typewriter scrolling are 
 
 Tabs keep their own cursor, scroll position, undo history, file watchers, draft recovery and autosave. Closing a modified tab asks before discarding changes. Files outside the notes folder can still be opened in tabs.
 
+To read a PDF or image beside a note, click the file in the sidebar, drop it on the window, or run **Open reference beside…** from the command palette. Hold Shift while dropping an image into the editor to embed it instead. Corvus restores splits containing references when you reopen the vault.
+
+Use Ctrl+wheel or Ctrl+= and Ctrl+- to zoom. Click the PDF page number to jump to a page. Drag a zoomed image to pan, or double-click to switch between fit and 100%.
+
 ![The quick switcher in a light theme](docs/screenshots/corvus-light.png)
 
 ## Install
@@ -33,7 +37,8 @@ The first run carries over settings, history and each vault's `.omawrite` folder
 
 ## Command line
 
-`corvus` opens an empty document and `corvus FILE` opens a Markdown file.
+`corvus` restores a reference session or starts with an empty document.
+`corvus FILE` opens a note or reference.
 `corvus --help` and `corvus --version` answer in the terminal without opening a window.
 
 ## Shortcuts
@@ -99,6 +104,8 @@ string in the QML, run `scripts/i18n-extract.py` to bring `en.json` up to date
 
 - Qt 6: `qt6-base`, `qt6-declarative` (which includes Qt Quick Controls) and
   `qt6-svg`, which draws the icons
+- `qt6-imageformats` for WebP images
+- Optional `qt6-webengine` for reading PDFs
 - `xdg-desktop-portal` and a portal backend
 
 The IBM Plex Mono font is bundled under the SIL Open Font License 1.1; see

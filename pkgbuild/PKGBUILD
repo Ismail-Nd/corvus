@@ -8,9 +8,9 @@ arch=('x86_64' 'aarch64')
 url='https://github.com/Ismail-Nd/corvus'
 license=('MIT' 'OFL-1.1')
 install='corvus.install'
-depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'xdg-desktop-portal' 'md4c')
+depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-imageformats' 'xdg-desktop-portal' 'md4c')
 makedepends=('gcc' 'make' 'qt6-base' 'qt6-declarative' 'qt6-webengine')
-optdepends=('qt6-webengine: render maths and Mermaid diagrams with poppler'
+optdepends=('qt6-webengine: read PDFs and render maths and Mermaid diagrams with poppler'
             'poppler: convert rendered maths and diagrams to SVG with qt6-webengine')
 source=()
 sha256sums=()
