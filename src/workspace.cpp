@@ -35,6 +35,8 @@ QVariant Workspace::data(const QModelIndex &index, int role) const {
     if (!index.isValid() || index.row() < 0 || index.row() >= m_tabs.size())
         return {};
     auto *b = m_tabs.at(index.row()).document;
+    if (role == ReferenceRole)
+        return m_tabs.at(index.row()).reference;
     if (role == PaneRole)
         return m_tabs.at(index.row()).pane;
     if (role == PinnedRole)
@@ -49,7 +51,7 @@ QVariant Workspace::data(const QModelIndex &index, int role) const {
 }
 QHash<int, QByteArray> Workspace::roleNames() const {
     return {{DocumentRole, "document"}, {TitleRole, "tabTitle"}, {DirtyRole, "dirty"},
-            {PaneRole, "paneId"}, {PinnedRole, "pinned"}};
+            {PaneRole, "paneId"}, {PinnedRole, "pinned"}, {ReferenceRole, "referenceKind"}};
 }
 Backend *Workspace::activeBackend() const {
     return m_active >= 0 && m_active < m_tabs.size() ? m_tabs.at(m_active).document : nullptr;
@@ -65,7 +67,10 @@ void Workspace::setActiveIndex(int index) {
 void Workspace::append(Backend *document, const QUrl &url, int pane) {
     const int row = m_tabs.size();
     beginInsertRows({}, row, row);
-    m_tabs.append({document, url, pane});
+    const auto kind = referenceKind(url);
+    if (!kind.isEmpty())
+        document->setFileUrl(url); // A reference never attaches a text document or loads bytes as text.
+    m_tabs.append({document, kind.isEmpty() ? url : QUrl(), pane, false, kind});
     m_panes[pane].active = row;
     endInsertRows();
     const auto changed = [this, document] {
@@ -84,7 +89,10 @@ void Workspace::append(Backend *document, const QUrl &url, int pane) {
     setActiveIndex(row);
 }
 void Workspace::newTab(const QUrl &url) {
-    createTab(url, activePane());
+    if (!referenceKind(url).isEmpty())
+        openReference(url);
+    else
+        createTab(url, activePane());
 }
 void Workspace::createTab(const QUrl &url, int pane) {
     auto *b = new Backend(this);
@@ -107,7 +115,44 @@ void Workspace::createTab(const QUrl &url, int pane) {
     }
     append(b, url, pane);
 }
+QString Workspace::referenceKind(const QUrl &url) {
+    if (!url.isLocalFile())
+        return {};
+    const auto suffix = QFileInfo(url.toLocalFile()).suffix().toLower();
+    if (suffix == "pdf")
+        return "pdf";
+    static const QSet<QString> images{"png", "jpg", "jpeg", "webp", "gif", "svg"};
+    return images.contains(suffix) ? QStringLiteral("image") : QString();
+}
+
+void Workspace::openReference(const QUrl &url) {
+    if (referenceKind(url).isEmpty() || !activeBackend())
+        return;
+    const auto file = QUrl::fromLocalFile(QFileInfo(url.toLocalFile()).absoluteFilePath());
+    int target = -1;
+    for (const auto &tab : std::as_const(m_tabs)) {
+        if (!tab.reference.isEmpty() && (tab.pane != activePane() || !m_tabs[m_active].reference.isEmpty()))
+            target = tab.pane;
+    }
+    if (target < 0 && m_panes.size() > 1)
+        target = (activePane() + 1) % m_panes.size();
+    if (target < 0) {
+        target = 1;
+        m_tree = QJsonObject{{"a", 0}, {"b", 1}, {"down", false}, {"ratio", 0.5}};
+        m_panes.append(Pane{});
+    }
+    for (int i = 0; i < rowCount(); ++i) {
+        if (m_tabs[i].pane == target && m_tabs[i].document->fileUrl() == file) {
+            setActiveIndex(i);
+            return;
+        }
+    }
+    createTab(file, target);
+}
+
 void Workspace::openFile(const QUrl &url) {
+    if (!referenceKind(url).isEmpty())
+        return openReference(url);
     if (!url.isLocalFile())
         return;
     const QString path = QFileInfo(url.toLocalFile()).absoluteFilePath();
@@ -218,7 +263,8 @@ void Workspace::scan(const QString &path, int depth) {
     for (const auto &f : entries) {
         if (f.isSymLink())
             continue;
-        if (!f.isDir() && !QStringList{"md", "markdown", "txt"}.contains(f.suffix().toLower()))
+        const auto kind = f.isDir() ? QString() : referenceKind(QUrl::fromLocalFile(f.absoluteFilePath()));
+        if (kind.isEmpty() && !f.isDir() && !QStringList{"md", "markdown", "txt"}.contains(f.suffix().toLower()))
             continue;
         const bool expanded = m_expanded.contains(f.absoluteFilePath());
         m_files.append(QVariantMap{{"name", f.fileName()},
@@ -226,6 +272,7 @@ void Workspace::scan(const QString &path, int depth) {
                                    {"url", QUrl::fromLocalFile(f.absoluteFilePath())},
                                    {"directory", f.isDir()},
                                    {"depth", depth},
+                                   {"reference", kind},
                                    {"expanded", expanded}});
         if (f.isDir() && expanded)
             scan(f.absoluteFilePath(), depth + 1);
@@ -865,6 +912,17 @@ bool Workspace::saveWorkspace(QString name, const QVariantMap &sidebar) {
     name = name.trimmed();
     if (name.isEmpty() || m_settingsKey.isEmpty())
         return false;
+    auto layout = layoutState();
+    layout["sidebar"] = QJsonObject::fromVariantMap(sidebar);
+    m_layouts[name] = layout;
+    QSettings settings;
+    settings.setValue(m_settingsKey + "layouts", QJsonDocument(m_layouts).toJson(QJsonDocument::Compact));
+    settings.sync();
+    emit layoutsChanged();
+    return settings.status() == QSettings::NoError;
+}
+
+QJsonObject Workspace::layoutState() const {
     QJsonArray tabs, stacked;
     for (const auto &pane : std::as_const(m_panes))
         stacked.append(pane.stacked);
@@ -875,17 +933,33 @@ bool Workspace::saveWorkspace(QString name, const QVariantMap &sidebar) {
             tabs.append(QJsonObject{{"path", url.toLocalFile()}, {"pane", tab.pane}, {"pin", tab.pinned},
                                     {"selected", m_panes.at(tab.pane).active == i}});
     }
-    m_layouts[name] = QJsonObject{{"tabs", tabs}, {"tree", m_tree}, {"stacked", stacked},
-                                 {"focus", activePane()}, {"sidebar", QJsonObject::fromVariantMap(sidebar)}};
-    QSettings settings;
-    settings.setValue(m_settingsKey + "layouts", QJsonDocument(m_layouts).toJson(QJsonDocument::Compact));
-    settings.sync();
-    emit layoutsChanged();
-    return settings.status() == QSettings::NoError;
+    return {{"tabs", tabs}, {"tree", m_tree}, {"stacked", stacked}, {"focus", activePane()}};
+}
+
+void Workspace::saveSession() const {
+    if (!qEnvironmentVariableIsEmpty("OMARCHY_LOOK_SCREENSHOT"))
+        return;
+    const auto key = "ui/" + m_settingsKey + "referenceSession";
+    for (const auto &tab : m_tabs) {
+        if (!tab.reference.isEmpty()) {
+            QSettings().setValue(key, QJsonDocument(layoutState()).toJson(QJsonDocument::Compact));
+            return;
+        }
+    }
+    QSettings().remove(key);
+}
+
+void Workspace::restoreSession() {
+    const auto bytes = QSettings().value("ui/" + m_settingsKey + "referenceSession").toByteArray();
+    if (!bytes.isEmpty())
+        applyLayout(QJsonDocument::fromJson(bytes).object());
 }
 
 QVariantMap Workspace::loadWorkspace(const QString &name) {
-    const auto layout = m_layouts.value(name).toObject();
+    return applyLayout(m_layouts.value(name).toObject());
+}
+
+QVariantMap Workspace::applyLayout(const QJsonObject &layout) {
     const auto stacked = layout["stacked"].toArray();
     if (stacked.isEmpty() || stacked.size() > 16)
         return {};
@@ -904,7 +978,7 @@ QVariantMap Workspace::loadWorkspace(const QString &name) {
         const auto item = value.toObject();
         const int pane = item["pane"].toInt();
         const auto path = item["path"].toString();
-        if (pane < 0 || pane >= m_panes.size() || !QFileInfo(path).isFile())
+        if (pane < 0 || pane >= m_panes.size() || (!QFileInfo(path).isFile() && referenceKind(QUrl::fromLocalFile(path)).isEmpty()))
             continue;
         createTab(QUrl::fromLocalFile(path), pane);
         if (item["pin"].toBool())

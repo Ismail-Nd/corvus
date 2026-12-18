@@ -164,8 +164,16 @@ int main(int argc, char *argv[]) {
     backend.setParentWindow(qobject_cast<QWindow *>(engine.rootObjects().constFirst()));
 
     const QStringList args = app.arguments();
-    if (args.size() > 1)
-        backend.openOrStartFile(QUrl::fromLocalFile(args.at(1)));
+    if (args.size() > 1) {
+        const auto url = QUrl::fromLocalFile(args.at(1));
+        const int existing = workspace->tabForPath(url.toLocalFile());
+        if (existing >= 0)
+            workspace->setActiveIndex(existing);
+        else if (workspace->activeBackend() == &backend && Workspace::referenceKind(url).isEmpty())
+            backend.openOrStartFile(url);
+        else
+            workspace->openFile(url);
+    }
 
     // `omarchy agent look app` runs the app offscreen with these set, to see
     // the window without a display: size it to OMARCHY_LOOK_SIZE when given,

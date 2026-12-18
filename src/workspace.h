@@ -27,7 +27,7 @@ class Workspace : public QAbstractListModel {
     Q_PROPERTY(QString dailyTemplate READ dailyTemplate WRITE setDailyTemplate NOTIFY templateSettingsChanged)
   public:
     explicit Workspace(Backend *initial);
-    enum { DocumentRole = Qt::UserRole + 1, TitleRole, DirtyRole, PaneRole, PinnedRole };
+    enum { DocumentRole = Qt::UserRole + 1, TitleRole, DirtyRole, PaneRole, PinnedRole, ReferenceRole };
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
@@ -55,6 +55,10 @@ class Workspace : public QAbstractListModel {
     QVariantList files() const { return m_files; }
     QString status() const { return m_status; }
     Q_INVOKABLE void newTab(const QUrl &url = {});
+    Q_INVOKABLE static QString referenceKind(const QUrl &url);
+    Q_INVOKABLE void openReference(const QUrl &url);
+    Q_INVOKABLE void saveSession() const;
+    Q_INVOKABLE void restoreSession();
     Q_INVOKABLE void openFile(const QUrl &url);
     Q_INVOKABLE void documentReady(int index);
     Q_INVOKABLE void removeTab(int index);
@@ -99,6 +103,8 @@ class Workspace : public QAbstractListModel {
     void statusChanged();
 
   private:
+    QJsonObject layoutState() const;
+    QVariantMap applyLayout(const QJsonObject &layout);
     void append(Backend *document, const QUrl &url = {}, int pane = 0);
     void createTab(const QUrl &url, int pane);
     void syncEditors(Backend *source, bool saved);
@@ -118,6 +124,7 @@ class Workspace : public QAbstractListModel {
         QUrl pending;
         int pane = 0;
         bool pinned = false;
+        QString reference;
     };
     QList<Tab> m_tabs;
     int m_active = -1;
