@@ -308,7 +308,7 @@ Rectangle {
                         objectName: "corvusMark"
                         Layout.preferredWidth: ui.s(24); Layout.preferredHeight: ui.s(24)
                         source: Qt.resolvedUrl("icons/corvus-mark.svg")
-                        sourceSize: Qt.size(width * 2, height * 2)
+                        sourceSize: Qt.size(ui.s(48), ui.s(48))
                         fillMode: Image.PreserveAspectFit
                         smooth: true
                     }
