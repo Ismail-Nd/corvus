@@ -1,3 +1,4 @@
+#include "homestats.h"
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPointer>
@@ -273,6 +274,142 @@ private slots:
         QTest::keyClick(notes.window, Qt::Key_W, Qt::ControlModifier);
         QTRY_COMPARE(workspace->panes().size(), 1);
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void homeActivityAndStreaks() {
+        QTemporaryDir dir;
+        const auto today = QDate::currentDate();
+        QSettings settings;
+        settings.beginGroup("stats/written");
+        const auto saved = settings.childKeys();
+        QVariantMap previous;
+        for (const auto &key : saved) previous[key] = settings.value(key);
+        const auto cleanup = qScopeGuard([&] {
+            settings.remove("");
+            for (auto it = previous.cbegin(); it != previous.cend(); ++it)
+                settings.setValue(it.key(), it.value());
+        });
+        settings.remove("");
+        for (int ago : {0, 2, 5, 6, 7, 8})
+            settings.setValue(today.addDays(-ago).toString(Qt::ISODate), 412);
+        for (const auto &name : {"One.md", "Two.md"}) {
+            const auto path = dir.filePath(name);
+            writeFile(path, "Last edited yesterday");
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(today.addDays(-1).startOfDay().addSecs(3600), QFile::FileModificationTime));
+        }
+        NoteIndex index;
+        index.root = dir.path();
+        index.update();
+        const auto data = HomeStats::collect(index, today);
+        QCOMPARE(data.summary["streak"].toInt(), 3);
+        QCOMPARE(data.summary["longest"].toInt(), 4);
+        const auto days = data.summary["days"].toList();
+        QCOMPARE(days.size(), 371);
+        const int current = 363 + today.dayOfWeek();
+        QCOMPARE(days[current].toMap()["words"].toInt(), 412);
+        QCOMPARE(days[current - 1].toMap()["edits"].toInt(), 2);
+        QCOMPARE(days[current - 3].toMap()["level"].toInt(), 0);
+        QCOMPARE(HomeStats::collect(index, today.addDays(2)).summary["streak"].toInt(), 0);
+    }
+
+    void homeShortcutAndSession() {
+        QTemporaryDir dir;
+        auto path = dir.filePath("Draft.md");
+        writeFile(path, "Draft");
+        {
+            NotesWindow notes(dir.path());
+            QVERIFY(notes.ok);
+            QVERIFY(notes.open(path));
+            auto *workspace = workspaceOf(notes);
+            const int count = workspace->rowCount();
+            QTest::keyClick(notes.window, Qt::Key_H, Qt::ControlModifier | Qt::ShiftModifier);
+            QTRY_VERIFY(notes.window->property("homeActive").toBool());
+            QCOMPARE(workspace->rowCount(), count + 1);
+            workspace->openFile(QUrl::fromLocalFile(path));
+            QTest::keyClick(notes.window, Qt::Key_H, Qt::ControlModifier | Qt::ShiftModifier);
+            QTRY_VERIFY(notes.window->property("homeActive").toBool());
+            QCOMPARE(workspace->rowCount(), count + 1);
+            notes.keepUiState = true;
+            QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+        }
+        NotesWindow restored(dir.path());
+        QVERIFY(restored.ok);
+        auto *workspace = workspaceOf(restored);
+        QTRY_VERIFY(restored.window->property("homeActive").toBool());
+        QCOMPARE(workspace->rowCount(), 2);
+        workspace->openFile(QUrl::fromLocalFile(path));
+        QSettings().setValue("ui/prefs/openHome", false);
+        workspace->openStartupHome();
+        QCOMPARE(restored.currentPath(), path);
+        QSettings().setValue("ui/prefs/openHome", true);
+        workspace->openStartupHome();
+        QCOMPARE(workspace->activeIndex(), 0);
+        QCOMPARE(workspace->data(workspace->index(0), Workspace::ReferenceRole).toString(), "home");
+        QTRY_VERIFY(restored.window->property("homeActive").toBool());
+        QVERIFY2(restored.warnings.messages().isEmpty(), qPrintable(restored.warnings.messages().join('\n')));
+    }
+
+    void homeWelcome() {
+        QTemporaryDir dir;
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        workspaceOf(notes)->openStartupHome();
+        QCOMPARE(workspaceOf(notes)->rowCount(), 1);
+        QTRY_VERIFY(notes.pane() && notes.pane()->property("welcome").toBool());
+        auto *button = findInWindow<QQuickItem *>(notes.window, "homeChooseFolder");
+        QVERIFY(button && button->isVisible());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void homeTasksAndReading() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Notes.md");
+        {
+            QPdfWriter writer(dir.filePath("Paper.pdf"));
+            QPainter painter(&writer);
+            painter.drawText(10, 30, "Paper");
+        }
+        const QByteArray raw = "---\r\nsource: \"[[Paper.pdf]]\"\r\n---\r\n# Notes\r\n- [ ] Read\r\n- [x] Done\r\n```\r\n- [ ] Code\r\n```\r\n";
+        writeFile(path, raw);
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        workspaceOf(notes)->openStartupHome();
+        auto *stats = qobject_cast<HomeStats *>(notes.library->homeStats());
+        QTRY_COMPARE(stats->summary()["tasks"].toList().size(), 1);
+        QCOMPARE(stats->summary()["reading"].toList().first().toMap()["paper"].toString(), "Paper.pdf");
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.window, "homePaper"));
+        auto *check = findInWindow<QQuickItem *>(notes.window, "homeTaskCheck");
+        QVERIFY(check);
+        QVERIFY(QMetaObject::invokeMethod(check, "click"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray(raw).replace("[ ] Read", "[x] Read"));
+        QTRY_COMPARE(stats->summary()["taskCount"].toInt(), 0);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void homeLargeVault() {
+        QTemporaryDir dir;
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        for (int i = 0; i < 5000; ++i)
+            writeFile(dir.filePath(QString::number(i) + ".md"), "# Entry\nNotes #tag\n- [ ] Later\n");
+        Backend backend;
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(dir.path()));
+        NotesLibrary library(workspace);
+        QTRY_COMPARE_WITH_TIMEOUT(library.noteCount(), 5000, 30000);
+        auto *stats = qobject_cast<HomeStats *>(library.homeStats());
+        QElapsedTimer clock;
+        clock.start();
+        stats->refresh();
+        QVERIFY(clock.elapsed() < 100);
+        QVERIFY(stats->summary().isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(stats->summary()["notes"].toInt(), 5000, 10000);
+        QCOMPARE(stats->summary()["tasks"].toList().size(), 8);
+        QCOMPARE(stats->summary()["taskCount"].toInt(), 5000);
+        qInfo() << "Home statistics for 5000 notes:" << clock.elapsed() << "ms";
     }
 
     void restoresImageReference() {
