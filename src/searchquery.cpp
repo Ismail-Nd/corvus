@@ -114,6 +114,31 @@ SearchQuery::Predicate SearchQuery::atom(bool sensitive) {
             return !test || test({scope.note, text, -1, false}, hits);
         };
     }
+    // is:orphan, notes with no links in or out; is:unresolved, notes with a
+    // link to a note that does not exist yet, each such link a hit.
+    if (eat("is:")) {
+        if (eat("orphan"))
+            return [](const Scope &s, Hits &) { return s.note.orphan(); };
+        if (eat("unresolved")) {
+            return [](const Scope &s, Hits &hits) {
+                bool found = false;
+                const int end = s.offset + int(s.text.size());
+                for (int i = 0; i < s.note.metadata.links.size(); ++i) {
+                    if (!s.note.unresolvedLink(i))
+                        continue;
+                    const auto &link = s.note.metadata.links.at(i);
+                    if (s.offset < 0) {
+                        found = true;
+                    } else if (link.start >= s.offset && link.start + link.length <= end) {
+                        hits.append({link.start, link.length});
+                        found = true;
+                    }
+                }
+                return found;
+            };
+        }
+        return fail(QObject::tr("Use is:orphan or is:unresolved"));
+    }
     static const QStringList fields{"match-case", "ignore-case", "content", "file", "path", "tag",
                                     "task", "task-todo", "task-done", "line", "block", "section"};
     for (const auto &field : fields) {

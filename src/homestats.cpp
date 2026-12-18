@@ -104,10 +104,9 @@ HomeStats::Result HomeStats::collect(const NoteIndex &index, QDate today) {
     QList<const IndexedNote *> notes;
     for (const auto &note : index.notes) notes.append(&note);
     std::stable_sort(notes.begin(), notes.end(), [](auto a, auto b) { return a->modified > b->modified; });
-    QSet<QString> connected;
     QMap<QString, int> counts;
     QVariantList recent, tasks, reading, memories, tags;
-    int totalWords = 0, links = 0, unresolved = 0, taskCount = 0, attachments = 0;
+    int totalWords = 0, links = 0, unresolved = 0, orphans = 0, taskCount = 0, attachments = 0;
     for (int n : index.attachmentsByFolder) attachments += n;
     for (const auto *n : std::as_const(notes)) {
         const auto url = QUrl::fromLocalFile(n->path);
@@ -115,21 +114,13 @@ HomeStats::Result HomeStats::collect(const NoteIndex &index, QDate today) {
         totalWords += n->words;
         for (const auto &tag : n->metadata.tags) ++counts[tag];
         for (int i = 0; i < n->resolved.size(); ++i) {
-            const auto &target = n->resolved.at(i);
-            const auto &link = n->metadata.links.at(i);
-            // Match the graph's missing-note rules. External URLs and
-            // attachments do not count as unresolved note links.
-            if (target.isEmpty()) {
-                const auto suffix = QFileInfo(link.target).suffix().toLower();
-                if (link.target.isEmpty() || link.target.startsWith("//") || !QUrl(link.target).scheme().isEmpty()
-                    || (!suffix.isEmpty() && suffix != "md" && suffix != "markdown"))
-                    continue;
-            }
+            // The same rules as search's is:orphan and is:unresolved.
+            if (!n->noteLink(i))
+                continue;
             ++links;
-            if (target.isEmpty()) ++unresolved;
-            connected.insert(n->path);
-            if (!target.isEmpty()) connected.insert(target);
+            if (n->unresolvedLink(i)) ++unresolved;
         }
+        if (n->orphan()) ++orphans;
         QSet<QDate> dates{n->modified.date()};
         for (const auto &id : Snapshots(index.root, n->path).ids())
             dates.insert(QDateTime::fromMSecsSinceEpoch(id.toLongLong()).date());
@@ -203,7 +194,7 @@ HomeStats::Result HomeStats::collect(const NoteIndex &index, QDate today) {
         {"longest", longest}, {"yearWords", yearWords}, {"weekday", best}, {"recent", recent},
         {"tasks", tasks}, {"taskCount", taskCount}, {"reading", reading}, {"memories", memories},
         {"tags", tags}, {"tagCount", counts.size()}, {"words", totalWords}, {"notes", notes.size()},
-        {"links", links}, {"orphans", notes.size() - connected.size()}, {"unresolved", unresolved},
+        {"links", links}, {"orphans", orphans}, {"unresolved", unresolved},
         {"attachments", attachments}};
     return result;
 }

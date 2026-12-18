@@ -239,6 +239,8 @@ FocusScope {
         { example: "task:call", insert: "task:", back: 0, description: qsTr("In a task") },
         { example: "task-todo:call", insert: "task-todo:", back: 0, description: qsTr("In an open task") },
         { example: "task-done:call", insert: "task-done:", back: 0, description: qsTr("In a done task") },
+        { example: "is:orphan", insert: "is:orphan", back: 0, description: qsTr("Notes with no links in or out") },
+        { example: "is:unresolved", insert: "is:unresolved", back: 0, description: qsTr("Links to notes that don't exist yet") },
         { example: "[status:draft]", insert: "[:]", back: 2, description: qsTr("Property contains a value") },
         { example: "\"launch plan\"", insert: "\"\"", back: 1, description: qsTr("Exact phrase") },
         { example: "-archive", insert: "-", back: 0, description: qsTr("Leave out notes that match") },

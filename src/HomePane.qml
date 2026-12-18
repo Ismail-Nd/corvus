@@ -341,9 +341,19 @@ FocusScope {
                             }
                         }
                     }
-                    Detail {
-                        width: parent.width; wrapMode: Text.Wrap
-                        text: qsTr("%n orphan notes", "", pageRoot.stats.orphans || 0) + " · " + qsTr("%n unresolved links", "", pageRoot.stats.unresolved || 0)
+                    // Each count opens the notes behind it in the search view.
+                    Flow {
+                        width: parent.width; spacing: pageRoot.ui.gap6
+                        Repeater {
+                            model: [[qsTr("%n orphan notes", "", pageRoot.stats.orphans || 0), "is:orphan", "homeOrphans"],
+                                    [qsTr("%n unresolved links", "", pageRoot.stats.unresolved || 0), "is:unresolved", "homeUnresolved"]]
+                            Pill {
+                                required property var modelData
+                                objectName: modelData[2]
+                                text: modelData[0]
+                                onClicked: pageRoot.host.searchVault(modelData[1])
+                            }
+                        }
                     }
                 }
                 Card {

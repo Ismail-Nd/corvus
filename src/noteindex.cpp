@@ -204,6 +204,26 @@ void NoteIndex::update(const QSet<QString> &files, const QSet<QString> &director
     buildMetadata();
 }
 
+bool IndexedNote::noteLink(int i) const {
+    if (i < 0 || i >= metadata.links.size())
+        return false;
+    if (!resolved.value(i).isEmpty())
+        return true;
+    const auto &target = metadata.links.at(i).target;
+    const auto suffix = QFileInfo(target).suffix().toLower();
+    return !target.isEmpty() && !target.startsWith(QStringLiteral("//")) && QUrl(target).scheme().isEmpty()
+        && (suffix.isEmpty() || suffix == QStringLiteral("md") || suffix == QStringLiteral("markdown"));
+}
+
+bool IndexedNote::orphan() const {
+    if (linked)
+        return false;
+    for (int i = 0; i < metadata.links.size(); ++i)
+        if (noteLink(i))
+            return false;
+    return true;
+}
+
 bool IndexedNote::hasTag(const QString &tag) const {
     for (const auto &t : metadata.tags)
         if (t == tag || t.startsWith(tag + '/'))
@@ -383,6 +403,8 @@ void NoteIndex::buildMetadata() {
             link(*it);
         }
     }
+    for (auto &note : notes)
+        note.linked = incoming.contains(note.path);
     touched.clear();
     previous.clear();
     names = signature;

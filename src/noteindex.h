@@ -19,8 +19,15 @@ struct IndexedNote {
     int words = 0;
     QDateTime modified, created;
     qint64 size = 0;
+    bool linked = false;   // another note links here; set when the index links notes
 
     QVariantMap row(bool pinned = false) const;
+    // Whether metadata.links[i] points at a note, as the graph counts them:
+    // web addresses and attachments are not note links.
+    bool noteLink(int i) const;
+    bool unresolvedLink(int i) const { return noteLink(i) && resolved.value(i).isEmpty(); }
+    // No links in or out: a note the rest of the vault cannot reach.
+    bool orphan() const;
     bool hasTag(const QString &tag) const;
     QSet<QString> allTags() const;
     QVariantMap context(int position, int length, int line = -1) const;

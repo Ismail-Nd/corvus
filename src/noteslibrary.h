@@ -93,6 +93,8 @@ public:
     Q_INVOKABLE QString resolveWikiLink(const QString &name) const;
     Q_INVOKABLE void openNote(const QString &path);
     Q_INVOKABLE void createNote(const QString &folder, const QString &title);
+    // Make the note a new [[link]] names, without leaving the note being written.
+    Q_INVOKABLE void createLinkedNote(const QString &folder, const QString &title);
     Q_INVOKABLE void createFolder(const QString &folder, const QString &name);
     Q_INVOKABLE void renameNote(const QString &path, const QString &name, bool updateLinks = false);
     Q_INVOKABLE void moveNote(const QString &path, const QString &folder);
@@ -170,7 +172,7 @@ private:
     void rememberFolderMove(const QString &from, const QString &to);
     bool openInside(const QString &folder) const;
     void rememberVault();
-    void create(const QString &action, const QString &folder, const QString &title, const QString &source = {}, QDate date = {});
+    void create(const QString &action, const QString &folder, const QString &title, const QString &source = {}, QDate date = {}, bool open = true);
     void exportDocument(const QString &path, bool pdf);
     Workspace *m_workspace;
     QMetaObject::Connection m_urlConnection;

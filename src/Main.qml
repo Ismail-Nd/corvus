@@ -44,6 +44,7 @@ ApplicationWindow {
     }
     readonly property bool homeActive: !!(activePane && activePane.referenceKind === "home")
     function homeTag(tag) { showSidebar(); sidebar.showTag(tag); }
+    function searchVault(query) { showSidebar(); sidebar.restoreSearch({ query: query }); }
     readonly property bool referenceActive: !!(activePane && activePane.referenceKind)
     readonly property color pageColor: theme.background
     readonly property color textColor: theme.foreground
@@ -501,7 +502,8 @@ ApplicationWindow {
         function onFailed(message) { errorDialog.show(message); }
         function onCompleted(action, path) {
             const name = path.slice(path.lastIndexOf("/") + 1).replace(/\.(md|markdown)$/i, "");
-            if (action === "trashNote") window.showToast(qsTr("Moved “%1” to the trash").arg(name));
+            if (action === "createLinkedNote") window.showToast(qsTr("Created “%1”").arg(name));
+            else if (action === "trashNote") window.showToast(qsTr("Moved “%1” to the trash").arg(name));
             else if (action === "renameNote") window.showToast(qsTr("Renamed to “%1”").arg(name));
             else if (action === "moveNote") window.showToast(qsTr("Moved “%1”").arg(name));
             else if (action === "exportHtml" || action === "exportPdf") window.showToast(qsTr("Exported %1").arg(path.slice(path.lastIndexOf("/") + 1)));

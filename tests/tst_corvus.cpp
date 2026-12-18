@@ -1160,6 +1160,40 @@ private slots:
         QVERIFY(!SearchQuery("/[/").error().isEmpty());
     }
 
+    // is:orphan finds notes with no links in or out; is:unresolved finds notes
+    // linking to a note that doesn't exist, with the link as the match. Web
+    // addresses and attachments are neither.
+    void findsOrphansAndUnresolvedLinks() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("Hub.md"), "See [[Leaf]] and [[Missing note]].\n");
+        writeFile(dir.filePath("Leaf.md"), "A leaf.\n");
+        writeFile(dir.filePath("Alone.md"), "Nothing links here. [site](https://example.com) ![[photo.png]]\n");
+        writeFile(dir.filePath("Self.md"), "Points at [[Self]].\n");
+        NoteIndex index;
+        index.root = dir.path();
+        index.update();
+        const auto names = [&](const QString &query) {
+            QStringList out;
+            for (const auto &row : SearchQuery(query).search(index))
+                out << row.value("title").toString();
+            out.sort();
+            return out;
+        };
+        QCOMPARE(names("is:orphan"), QStringList{"Alone"});
+        QCOMPARE(names("is:unresolved"), QStringList{"Hub"});
+        QCOMPARE(names("-is:orphan -is:unresolved"), (QStringList{"Leaf", "Self"}));
+        const auto hub = SearchQuery("is:unresolved").match(index.notes.value(dir.filePath("Hub.md")));
+        QCOMPARE(hub.value("matchCount").toInt(), 1);
+        QVERIFY(!SearchQuery("is:lonely").error().isEmpty());
+
+        // Writing the missing note resolves the link; linking to Alone adopts it.
+        writeFile(dir.filePath("Missing note.md"), "Here now.\n");
+        writeFile(dir.filePath("Leaf.md"), "A leaf, near [[Alone]].\n");
+        index.update({dir.filePath("Missing note.md"), dir.filePath("Leaf.md")});
+        QVERIFY(names("is:unresolved").isEmpty());
+        QVERIFY(names("is:orphan").isEmpty());
+    }
+
     void resolvesSharedNamesAndKeepsObsidianTypes() {
         QTemporaryDir dir;
         QVERIFY(QDir(dir.path()).mkpath("a/deep"));
@@ -2766,7 +2800,8 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!popover->property("opened").toBool());
 
-        // A name no note has is offered as a link still to be made.
+        // A name no note has is offered as a new note: picking it makes the
+        // note at once, without leaving the one being written.
         workspaceOf(notes)->activeBackend()->replaceRange(text().indexOf(" [[al"), text().length(), "");
         editor->setProperty("cursorPosition", text().length());
         typeInto(window, "[[Gamma");
@@ -2774,6 +2809,11 @@ private slots:
         QTest::keyClick(window, Qt::Key_Up);
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE(text(), QString("# Start\n\n[[Beta Plan]][[Gamma]]"));
+        QTRY_VERIFY(QFileInfo::exists(directory.filePath("Gamma.md")));
+        QCOMPARE(notes.currentPath(), directory.filePath("Start.md"));
+
+        // A link typed by hand to a missing note stays a link still to be made.
+        workspaceOf(notes)->activeBackend()->replaceRange(text().length(), text().length(), "[[Delta]]");
 
         // Missing links look apart from the ones that resolve.
         auto *highlighter = editor->property("textDocument").value<QQuickTextDocument *>()
@@ -2789,25 +2829,26 @@ private slots:
             return QTextCharFormat::NoUnderline;
         };
         QTRY_COMPARE(underlineAt(text().indexOf("Beta")), QTextCharFormat::SingleUnderline);
-        QTRY_COMPARE(underlineAt(text().indexOf("Gamma")), QTextCharFormat::DashUnderline);
+        QTRY_COMPARE(underlineAt(text().indexOf("Gamma")), QTextCharFormat::SingleUnderline);
+        QTRY_COMPARE(underlineAt(text().indexOf("Delta")), QTextCharFormat::DashUnderline);
 
         // Ctrl+Enter on a missing link asks first; creating it opens it.
         auto *dialog = notes.pane()->findChild<QObject *>("createLinkDialog");
         QVERIFY(dialog);
-        editor->setProperty("cursorPosition", text().indexOf("Gamma") + 2);
+        editor->setProperty("cursorPosition", text().indexOf("Delta") + 2);
         QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
         QTRY_VERIFY(dialog->property("opened").toBool());
-        QCOMPARE(text(), QString("# Start\n\n[[Beta Plan]][[Gamma]]"));
+        QCOMPARE(text(), QString("# Start\n\n[[Beta Plan]][[Gamma]][[Delta]]"));
         QVERIFY(QMetaObject::invokeMethod(dialog, "confirmed"));
         QMetaObject::invokeMethod(dialog, "close");
-        QTRY_VERIFY(QFileInfo::exists(directory.filePath("Gamma.md")));
-        QTRY_COMPARE(notes.currentPath(), directory.filePath("Gamma.md"));
+        QTRY_VERIFY(QFileInfo::exists(directory.filePath("Delta.md")));
+        QTRY_COMPARE(notes.currentPath(), directory.filePath("Delta.md"));
 
         // Back on Start, Ctrl+click on the resolved link opens it.
         notes.open(directory.filePath("Start.md"));
         editor = notes.editor();
         QVERIFY(editor);
-        QTRY_COMPARE(editor->property("text").toString(), QString("# Start\n\n[[Beta Plan]][[Gamma]]"));
+        QTRY_COMPARE(editor->property("text").toString(), QString("# Start\n\n[[Beta Plan]][[Gamma]][[Delta]]"));
         const int linkPosition = editor->property("text").toString().indexOf("Beta") + 1;
         QRectF box;
         QVERIFY(QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, box),

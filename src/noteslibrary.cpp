@@ -550,19 +550,20 @@ ActionResult makeNote(const QString &root, const QString &folder, const QString 
 }
 
 void NotesLibrary::create(const QString &action, const QString &folder, const QString &title,
-                          const QString &source, QDate date) {
+                          const QString &source, QDate date, bool open) {
     const QString templates = m_filters.templateFolder;
     const QString root = rootPath();
     if (root.isEmpty())
         return fail(tr("Choose a notes folder first."));
     background(this, [=] {
         return makeNote(root, folder, date.isValid() ? title : noteTitle(title), source, templates, date);
-    }, [this, root, action](const ActionResult &result) {
+    }, [this, root, action, open](const ActionResult &result) {
         if (!result.error.isEmpty())
             return fail(result.error);
         if (rootPath() == root) {
             m_dirs.insert(QFileInfo(result.path).absolutePath());
-            m_workspace->openFile(QUrl::fromLocalFile(result.path));
+            if (open)
+                m_workspace->openFile(QUrl::fromLocalFile(result.path));
             if (result.cursor >= 0)
                 emit templateCursor(QUrl::fromLocalFile(result.path), result.cursor);
             schedule();
@@ -573,6 +574,10 @@ void NotesLibrary::create(const QString &action, const QString &folder, const QS
 
 void NotesLibrary::createNote(const QString &folder, const QString &title) {
     create("createNote", folder, title);
+}
+
+void NotesLibrary::createLinkedNote(const QString &folder, const QString &title) {
+    create("createLinkedNote", folder, title, {}, {}, false);
 }
 
 void NotesLibrary::createFromTemplate(const QString &source, const QString &folder, const QString &title) {

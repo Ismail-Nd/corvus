@@ -732,7 +732,7 @@ Item {
             }
         }
         if (q !== "" && !rows.some(function(r) { return r.title.toLowerCase() === q.toLowerCase(); }))
-            rows.push({ title: qsTr("Link to “%1”").arg(q), detail: qsTr("New note"), icon: "file-plus", name: q });
+            rows.push({ title: qsTr("Link to “%1”").arg(q), detail: qsTr("New note"), icon: "file-plus", name: q, create: true });
         showPopoverRows(rows);
     }
 
@@ -776,6 +776,13 @@ Item {
             EditorMutations.replaceRange(editor, start, end, settings
                 ? settings.formatLink(row.path || "", row.name, row.title, library ? library.currentPath : "")
                 : "[[" + row.name + "]]");
+            // Picking "New note" makes the note too, so the link never dangles.
+            // A link typed by hand stays a dashed link until it is followed.
+            const target = row.create ? row.name.split("#")[0].split("|")[0].trim() : "";
+            if (target !== "" && library && library.resolveWikiLink(target) === "") {
+                const slash = target.lastIndexOf("/");
+                library.createLinkedNote(slash >= 0 ? target.slice(0, slash) : "", slash >= 0 ? target.slice(slash + 1) : target);
+            }
             return;
         }
         if (kind === "new-template") {
