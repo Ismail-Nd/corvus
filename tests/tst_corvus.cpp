@@ -2951,6 +2951,7 @@ private slots:
         QTest::mouseMove(notes.window, middle);
         auto *move = findInWindow<QQuickItem *>(band, "repositionCover");
         QTRY_VERIFY(move && move->isVisible());
+        move->parentItem()->ensurePolished();
         clickItem(notes.window, move);
         QTRY_VERIFY(band->property("repositioning").toBool());
         QTest::mousePress(notes.window, Qt::LeftButton, {}, middle);
@@ -2959,6 +2960,8 @@ private slots:
         QTRY_VERIFY(CoverRenderer().parse(text()).value("cover-y").toDouble() > .5);
         auto *remove = findInWindow<QQuickItem *>(band, "removeCover");
         QTRY_VERIFY(remove && remove->isVisible());
+        // Leaving reposition mode restores two buttons and changes the Flow layout.
+        remove->parentItem()->ensurePolished();
         clickItem(notes.window, remove);
         QTRY_COMPARE(text(), original);
         QVERIFY(!band->isVisible());
