@@ -12,7 +12,7 @@ Item {
     required property var host
     readonly property var backend: document
     readonly property var textEdit: null
-    readonly property bool searchOpen: false
+    property bool searchOpen: false
     readonly property bool pdf: referenceKind === "pdf"
     readonly property string stateKey: "reference/" + Qt.md5(document.fileUrl.toString())
     readonly property var view: loader.item
@@ -103,6 +103,7 @@ Item {
         acceptedButtons: Qt.AllButtons
         onPressedChanged: if (pressed) {
             pane.host.workspace.activeIndex = pane.index;
+            if (findBar.visible && findBar.contains(findBar.mapFromItem(pane, point.position))) return;
             if (!pageInput.contains(pageInput.mapFromItem(pane, point.position)) || !pageInput.visible)
                 pane.focusEditor();
         }
@@ -115,6 +116,75 @@ Item {
             pane.zoom(event.angleDelta.y > 0 ? "bigger" : "smaller");
             event.accepted = true;
         }
+    }
+    function openSearch(query) {
+        if (!pdf || !ready) return;
+        searchOpen = true;
+        if (query) searchField.text = query.trim().replace(/\s+/g, " ");
+        searchField.forceActiveFocus();
+        searchField.selectAll();
+    }
+    function closeSearch() {
+        searchOpen = false;
+        searchField.clear();
+        focusEditor();
+    }
+    Rectangle {
+        id: findBar
+        z: 10
+        visible: pane.searchOpen
+        anchors.top: parent.top
+        anchors.topMargin: pane.ui.gap6
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.max(0, Math.min(parent.width - pane.ui.gap24, pane.ui.s(520)))
+        height: pane.ui.s(40)
+        radius: pane.ui.radiusCard
+        color: pane.ui.floating
+        border.color: pane.ui.outline
+        Keys.onEscapePressed: pane.closeSearch()
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: pane.ui.s(14)
+            anchors.rightMargin: pane.ui.gap6
+            spacing: pane.ui.gap6
+            TextInput {
+                id: searchField
+                objectName: "pdfSearchField"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumWidth: 0
+                verticalAlignment: TextInput.AlignVCenter
+                selectByMouse: true
+                activeFocusOnTab: true
+                color: pane.ui.text
+                font.pixelSize: pane.ui.title
+                clip: true
+                onTextChanged: if (pane.pdf && pane.view) pane.view.searchString = text
+                Keys.onReturnPressed: event => pane.view.moveSearch(event.modifiers & Qt.ShiftModifier ? -1 : 1)
+                Keys.onEnterPressed: event => pane.view.moveSearch(event.modifiers & Qt.ShiftModifier ? -1 : 1)
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !searchField.text
+                    text: qsTr("Find")
+                    color: pane.ui.muted
+                    font.pixelSize: pane.ui.title
+                }
+            }
+            Label {
+                text: pane.pdf && pane.view ? qsTr("%1 of %2").arg(pane.view.matchCount ? pane.view.matchIndex + 1 : 0).arg(pane.view.matchCount) : ""
+                color: pane.ui.muted
+                font.family: pane.ui.uiFont
+                font.pixelSize: pane.ui.small
+            }
+            Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: pane.ui.s(20); color: pane.ui.outline }
+            SearchIconButton { iconName: "up"; iconColor: pane.ui.text; onClicked: pane.view.moveSearch(-1) }
+            SearchIconButton { iconName: "down"; iconColor: pane.ui.text; onClicked: pane.view.moveSearch(1) }
+            SearchIconButton { iconName: "close"; iconColor: pane.ui.text; onClicked: pane.closeSearch() }
+        }
+    }
+    Keys.onEscapePressed: event => {
+        event.accepted = searchOpen;
+        if (searchOpen) closeSearch();
     }
     Keys.onPressed: event => {
         if (pdf && ready && event.matches(StandardKey.Copy)) {

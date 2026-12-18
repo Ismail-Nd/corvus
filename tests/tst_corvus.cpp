@@ -460,6 +460,45 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void searchesPdfBesideNote() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Paper.pdf");
+        {
+            QPdfWriter writer(path);
+            QPainter painter(&writer);
+            painter.drawText(100, 1200, "river bank");
+            QVERIFY(writer.newPage());
+            painter.drawText(100, 1200, "river bed");
+        }
+        const auto note = dir.filePath("Field.md");
+        writeFile(note, "Field");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok && notes.open(note));
+        auto *workspace = workspaceOf(notes);
+        workspace->openReference(QUrl::fromLocalFile(path));
+        QTRY_VERIFY(notes.pane()->property("ready").toBool() || !notes.pane()->property("errorText").toString().isEmpty());
+        if (notes.pane()->property("errorText").toString().contains("qt6-webengine"))
+            QSKIP("QtQuick.Pdf unavailable");
+        auto *view = findInWindow<QQuickItem *>(notes.window, "pdfReference");
+        QVERIFY(view);
+        QTest::keyClick(notes.window, Qt::Key_F, Qt::ControlModifier);
+        auto *field = findInWindow<QQuickItem *>(notes.pane(), "pdfSearchField");
+        QTRY_VERIFY(field && field->hasActiveFocus());
+        typeInto(notes.window, "river");
+        QTRY_COMPARE(view->property("matchCount").toInt(), 2);
+        QTRY_COMPARE(view->property("matchIndex").toInt(), 0);
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(view->property("page").toInt(), 1);
+        QTest::keyClick(notes.window, Qt::Key_Return, Qt::ShiftModifier);
+        QTRY_COMPARE(view->property("page").toInt(), 0);
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(!field->isVisible());
+        workspace->focusPane(0);
+        QTest::keyClick(notes.window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(notes.pane()->property("searchOpen").toBool());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void readsPdfAndReportsCorruption() {
         QTemporaryDir dir;
         const auto path = dir.filePath("Paper.pdf");

@@ -43,6 +43,14 @@ Item {
         fitting = false;
         reader.renderScale = Math.max(0.1, Math.min(10, reader.renderScale * ratio));
     }
+    // PdfMultiPageView owns the PdfSearchModel, page highlights and result navigator.
+    property alias searchString: reader.searchString
+    readonly property int matchCount: reader.searchModel.count
+    readonly property int matchIndex: reader.searchModel.currentResult
+    function moveSearch(direction) {
+        if (matchCount)
+            reader.searchModel.currentResult = (matchIndex + direction + matchCount) % matchCount;
+    }
     function jump(index) { reader.goToLocation(index, Qt.point(0, 0), 0); }
     function copy() { reader.copySelectionToClipboard(); }
     function position() {

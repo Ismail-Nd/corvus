@@ -35,6 +35,13 @@ ApplicationWindow {
     }
     readonly property alias paneContainer: documents
     readonly property var activePane: documents.count > 0 ? documents.itemAt(workspace.activeIndex) : null
+    readonly property var visiblePdf: {
+        for (const pane of workspace.panes) {
+            const item = documents.itemAt(pane.active);
+            if (item && item.referenceKind === "pdf" && item.ready) return item;
+        }
+        return null;
+    }
     readonly property bool referenceActive: !!(activePane && activePane.referenceKind)
     readonly property color pageColor: theme.background
     readonly property color textColor: theme.foreground
@@ -294,6 +301,14 @@ ApplicationWindow {
         case "save-as": current.saveAsDialog(); break;
         case "close-tab": closingAll = false; requestTabClose(workspace.activeIndex); break;
         case "choose-folder": folderDialog.open(); break;
+        case "search-pdf": {
+            if (!visiblePdf || !activePane.textEdit) break;
+            const query = activePane.textEdit.selectedText;
+            const pdf = visiblePdf;
+            pdf.activate();
+            pdf.openSearch(query);
+            break;
+        }
         case "find": if (activePane) activePane.openSearch(false); break;
         case "replace": if (activePane) activePane.openSearch(true); break;
         case "search-notes": showSidebar(); Qt.callLater(sidebar.focusSearch); break;

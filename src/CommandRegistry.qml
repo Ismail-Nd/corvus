@@ -106,7 +106,10 @@ Item {
           run: function() { registry.cycleTab(-1); } },
         { id: "close-tab", group: "navigation", icon: "close", title: qsTr("Close tab"), keys: ["Ctrl+W"], owner: "main",
           enabled: !hasPane || !host.workspace.panes[host.workspace.activePane].activePinned },
-        { id: "find", group: "navigation", icon: "search", title: qsTr("Find in note"), keys: ["Ctrl+F"], owner: "pane" },
+        { id: "find", group: "navigation", icon: "search", title: hasHost && host.referenceActive ? qsTr("Search in PDF") : qsTr("Find in note"),
+          enabled: !hasHost || !host.referenceActive || (host.activePane.pdf && host.activePane.ready), keys: ["Ctrl+F"], owner: "pane" },
+        { id: "search-pdf", group: "navigation", icon: "search", title: qsTr("Search in PDF"),
+          keys: [], owner: "registry", enabled: hasPane && !host.referenceActive && !!host.visiblePdf },
         { id: "replace", group: "navigation", icon: "replace", title: qsTr("Find and replace"), keys: ["Ctrl+H"], owner: "pane" },
 
         // NOTE
@@ -224,7 +227,7 @@ Item {
         return definitions.map(function(d) {
             const keys = overrides[d.id] !== undefined ? overrides[d.id] : d.keys;
             const noteOnly = d.group === "note" || d.group === "insert" ||
-                ["find", "replace", "heading", "note-history", "read", "toggle-source", "word-stats", "shortcuts"].includes(d.id);
+                ["replace", "heading", "note-history", "read", "toggle-source", "word-stats", "shortcuts"].includes(d.id);
             const insertOk = d.insert !== true || !registry.hasHost || (registry.hasPane && registry.host.viewMode !== "read");
             return {
                 id: d.id, title: d.title, icon: d.icon, group: d.group,
