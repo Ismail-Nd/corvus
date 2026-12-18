@@ -23,7 +23,7 @@ Popup {
     property int selectedStop: 0
     property string error
     readonly property var presets: [
-        ["aurora", qsTr("Aurora")], ["dusk", qsTr("Dusk")], ["paper", qsTr("Paper")], ["liftoff", qsTr("Liftoff")],
+        ["corvus", qsTr("Corvus")], ["aurora", qsTr("Aurora")], ["dusk", qsTr("Dusk")], ["paper", qsTr("Paper")], ["liftoff", qsTr("Liftoff")],
         ["nightly", qsTr("Nightly")], ["ember", qsTr("Ember")], ["glacier", qsTr("Glacier")], ["moss", qsTr("Moss")]
     ]
     readonly property string gradientSpec: "gradient(" + shape + ", " + angle + ", " + stops.join(", ") + ")"

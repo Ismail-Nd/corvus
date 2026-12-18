@@ -67,6 +67,7 @@ struct Gradient {
 
 Gradient gradient(const QString &spec, QColor accent, QColor hue) {
     static const QHash<QString, QString> presets{
+        {"corvus", "mesh, -8, #ffe9a7, #9984f6, #2a2250, #0c0c12"},
         {"aurora", "mesh, -22, #182456, #38d5bf, #965ce0, #152451"},
         {"dusk", "mesh, 18, #36285a, #a073b9, #e07e80, #ffd599"},
         {"paper", "mesh, -35, #cfbda5, #fff5d5, #f6e8d8, #d6b18c"},

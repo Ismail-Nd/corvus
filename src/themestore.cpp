@@ -62,7 +62,7 @@ void ThemeStore::setSource(Backend *source) {
 }
 
 QStringList ThemeStore::presets() const {
-    return {"system", "ink", "paper", "dusk", "moss", "ember", "glacier", "graphite"};
+    return {"system", "corvus", "ink", "paper", "dusk", "moss", "ember", "glacier", "graphite"};
 }
 
 QVariant ThemeStore::normalized(const QString &key, const QVariant &value) const {
