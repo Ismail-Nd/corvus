@@ -45,6 +45,20 @@ Item {
         note.insertReference(pdf ? "> " + clean + "\n> — " + link : "!" + link + "\n" + source.name);
         host.showToast(pdf ? qsTr("Quoted page %1").arg(page) : qsTr("Quoted %1").arg(source.name));
     }
+    property int pendingPage: 0
+    function goToPage(number) {
+        pendingPage = number;
+        if (ready && view.initialized) {
+            view.jump(Math.min(number, view.pages) - 1);
+            pendingPage = 0;
+        }
+    }
+    Connections {
+        target: pane.pdf ? pane.view : null
+        function onInitializedChanged() {
+            if (pane.pendingPage) pane.goToPage(pane.pendingPage);
+        }
+    }
     function requestClose() { savePosition(); host.finishTabClose(index); }
     function focusEditor() { forceActiveFocus(); }
     function activate() {

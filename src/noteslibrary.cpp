@@ -173,6 +173,8 @@ void NotesLibrary::shareWikiResolver() {
                 return true;
             const QString from = source ? source->fileUrl().toLocalFile() : QString();
             const QString base = NoteIndex::inside(library->rootPath(), from) ? from : QString();
+            if (NoteIndex::isPdf(target))
+                return true;
             return !library->m_index.resolve(target, base).isEmpty();
         });
     }

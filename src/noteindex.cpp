@@ -412,10 +412,38 @@ void NoteIndex::buildMetadata() {
                      {"inferred", !registeredTypes.contains(it.key())}});
 }
 
+bool NoteIndex::isPdf(const QString &target) {
+    return target.section('#', 0, 0).trimmed().endsWith(".pdf", Qt::CaseInsensitive);
+}
+
+QVariantMap NoteIndex::pdfLink(const QString &target, const QString &source, const QString &root, bool wiki) {
+    if (!isPdf(target))
+        return {};
+    const QUrl url(target);
+    if (!url.isRelative() && !url.isLocalFile())
+        return {};
+    const auto name = wiki && !url.isLocalFile() ? target.section('#', 0, 0).trimmed() : url.path();
+    const QDir base(source.isEmpty() ? root : QFileInfo(source).absolutePath());
+    QString path = QDir::cleanPath(base.absoluteFilePath(name));
+    // Generated wiki links are vault-relative, Markdown destinations note-relative.
+    if (wiki && !root.isEmpty() && !url.isLocalFile()) {
+        const auto vaultPath = QDir::cleanPath(QDir(root).absoluteFilePath(name));
+        if (QFileInfo(vaultPath).isFile() || !QFileInfo(path).isFile())
+            path = vaultPath;
+    }
+    const QFileInfo file(path);
+    const auto fragment = url.fragment();
+    const int page = fragment.startsWith("page=") ? qMax(0, fragment.mid(5).toInt()) : 0;
+    return {{"url", QUrl::fromLocalFile(path)}, {"name", file.fileName()}, {"path", path},
+            {"page", page}, {"exists", file.isFile()}};
+}
+
 QString NoteIndex::resolve(QString target, const QString &source, bool wiki) const {
     if (target.startsWith("[[") && target.endsWith("]]"))
         target = target.mid(2, target.size() - 4);
     target = target.section('#', 0, 0).section('|', 0, 0).trimmed();
+    if (isPdf(target))
+        return {};
     if (wiki)
         target = target.section('^', 0, 0).trimmed();
     if (!wiki) {
@@ -481,6 +509,8 @@ NoteIndex::Rows NoteIndex::outgoing(const QString &path) const {
     const auto note = notes.value(path);
     for (int i = 0; i < note.metadata.links.size(); ++i) {
         const auto &link = note.metadata.links.at(i);
+        if (isPdf(link.target))
+            continue;
         const auto to = i < note.resolved.size() ? note.resolved.at(i) : resolve(link.target, path, link.wiki);
         const auto id = to.isEmpty() ? link.target : to;
         if (seen.contains(id)) {

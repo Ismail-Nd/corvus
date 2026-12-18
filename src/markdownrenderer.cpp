@@ -151,6 +151,9 @@ struct Reader {
 
     QString noteLink(const QString &target, const QString &path, const QString &label,
                      bool wiki, bool embed, int depth) {
+        const auto pdf = NoteIndex::pdfLink(target, path, index.root, wiki);
+        if (!pdf.isEmpty())
+            return link({{"pdf", pdf}}, label);
         const QString resolved = index.resolve(target, path, wiki);
         if (resolved.isEmpty())
             return link({{"missing", target}}, "<u>" + label + "</u>", muted);
@@ -326,6 +329,8 @@ struct Reader {
                     return name + link({{"anchor", prefix + url.mid(1)}}, label);
                 }
                 const QUrl address(url);
+                if ((address.isLocalFile() || address.isRelative()) && NoteIndex::isPdf(url))
+                    return noteLink(url, path, label, false, false, depth);
                 if (address.isRelative())
                     return noteLink(QUrl::fromPercentEncoding(url.toUtf8()), path, label, false, false, depth);
                 if (address.isValid() && (address.scheme() == "https" || address.scheme() == "http"

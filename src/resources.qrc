@@ -4,6 +4,7 @@
         <file alias="UiTokens.qml">UiTokens.qml</file>
         <file>ReferencePane.qml</file>
         <file>ImageReference.qml</file>
+        <file>PdfThumbnail.qml</file>
         <file>PdfReference.qml</file>
         <file>icons/pdf.svg</file>
         <file>GraphView.qml</file>

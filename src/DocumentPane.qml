@@ -784,9 +784,18 @@ Item {
         }
     }
 
+    function pdfAt(position) {
+        if (position < 0) return null;
+        const wiki = backend.wikiLinkAt(position);
+        const link = workspace.pdfLink(wiki || backend.linkUrlAt(position), backend.fileUrl, !!wiki);
+        return link.path ? link : null;
+    }
+
     // Ctrl+click or Ctrl+Enter on a [[link]] opens its note, and asks before
     // making one that isn't there yet.
     function openWikiLink(target) {
+        const pdf = workspace.pdfLink(target, backend.fileUrl, true);
+        if (pdf.path) { hostWindow.openPdf(pdf); return true; }
         if (!library || target === "") return false;
         if (/[#^]/.test(target) && typeof vault !== "undefined") {
             const result = vault.resolveAnchor(target, library.currentPath);
@@ -805,6 +814,8 @@ Item {
     function activateAtCaret() {
         const target = backend.wikiLinkAt(editor.cursorPosition);
         if (target !== "") return openWikiLink(target);
+        const pdf = pdfAt(editor.cursorPosition);
+        if (pdf) { hostWindow.openPdf(pdf); return true; }
         const caret = editor.cursorPosition;
         if (!editor.readOnly && backend.toggleTask(caret, false)) {
             editor.cursorPosition = caret;
@@ -1881,8 +1892,15 @@ Item {
                         editor.linkHoverX = mouse.x;
                         editor.linkHoverY = mouse.y;
                         const pos = editor.linkPositionUnder(mouse.x, mouse.y);
-                        editor.hoveredLinkUrl = pos < 0 ? "" : backend.linkUrlAt(pos);
                         const target = pos >= 0 && win.viewMode === "live" ? backend.wikiLinkAt(pos) : "";
+                        const url = pos < 0 ? "" : backend.linkUrlAt(pos);
+                        const pdf = (target || url) && win.viewMode === "live"
+                            ? win.workspace.pdfLink(target || url, backend.fileUrl, !!target) : null;
+                        editor.hoveredLinkUrl = pdf?.path ? "" : url;
+                        if (pdf?.path) {
+                            win.hostWindow.pagePreview.track(editor, mouse.x, mouse.y, pdf.path, pdf.page, mouse.modifiers, 600, pdf);
+                            return;
+                        }
                         const hit = target ? vault.resolveAnchor(target, win.library.currentPath) : null;
                         const preview = win.hostWindow.pagePreview;
                         if (hit && hit.path) preview.track(editor, mouse.x, mouse.y, hit.path, hit.position, mouse.modifiers, 600);
@@ -1902,6 +1920,8 @@ Item {
                             win.openWikiLink(target);
                             return;
                         }
+                        const pdf = win.pdfAt(position);
+                        if (pdf) { win.hostWindow.openPdf(pdf); return; }
                         const url = backend.linkUrlAt(position);
                         if (/^(https?|mailto):/i.test(url))
                             Qt.openUrlExternally(url);
@@ -1915,6 +1935,8 @@ Item {
                     enabled: !editor.readOnly
                     onTapped: function(eventPoint) {
                         const position = editor.positionAt(eventPoint.position.x, eventPoint.position.y);
+                        const pdf = win.viewMode === "live" ? win.pdfAt(position) : null;
+                        if (pdf) { win.hostWindow.openPdf(pdf); return; }
                         backend.toggleTask(position, true);
                     }
                 }

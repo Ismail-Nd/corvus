@@ -54,6 +54,8 @@ struct NoteIndex {
     bool setPropertyType(const QString &key, const QString &type);
     QVariantMap graph() const;
     bool linksTo(const IndexedNote &source, const QString &target) const;
+    static bool isPdf(const QString &target);
+    static QVariantMap pdfLink(const QString &target, const QString &source, const QString &root, bool wiki);
     static bool inside(const QString &root, const QString &path);
 
 private:

@@ -1,4 +1,5 @@
 #include "legacy.h"
+#include "noteindex.h"
 #include "workspace.h"
 #include "atomicrename.h"
 #include "backend.h"
@@ -128,6 +129,10 @@ QString Workspace::referenceKind(const QUrl &url) {
     return images.contains(suffix) ? QStringLiteral("image") : QString();
 }
 
+QVariantMap Workspace::pdfLink(const QString &target, const QUrl &source, bool wiki) const {
+    return NoteIndex::pdfLink(target, source.toLocalFile(), folderPath(), wiki);
+}
+
 QVariantMap Workspace::referenceSource(const QUrl &file) const {
     const QString path = file.toLocalFile();
     const QString relative = QDir(folderPath()).relativeFilePath(path);
@@ -143,8 +148,11 @@ void Workspace::openReference(const QUrl &url) {
     const auto file = QUrl::fromLocalFile(QFileInfo(url.toLocalFile()).absoluteFilePath());
     int target = -1;
     for (const auto &tab : std::as_const(m_tabs)) {
-        if (!tab.reference.isEmpty() && (tab.pane != activePane() || !m_tabs[m_active].reference.isEmpty()))
+        if (!tab.reference.isEmpty() && (tab.pane != activePane() || !m_tabs[m_active].reference.isEmpty())) {
             target = tab.pane;
+            if (tab.document->fileUrl() == file)
+                break;
+        }
     }
     if (target < 0 && m_panes.size() > 1)
         target = (activePane() + 1) % m_panes.size();

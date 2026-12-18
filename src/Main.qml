@@ -237,6 +237,15 @@ ApplicationWindow {
     readonly property alias pagePreview: preview
     HoverPreview { id: preview; host: window; ui: theme }
 
+    function openPdf(link) {
+        if (!link.exists) {
+            showToast(qsTr("PDF not found: %1").arg(link.name));
+            return;
+        }
+        preview.close();
+        workspace.openReference(link.url);
+        if (referenceActive && link.page) activePane.goToPage(link.page);
+    }
     function showToast(text, undoFn) { toast.show(text, undoFn); }
     // What the document reports goes to a toast, except the routine news the
     // status bar already shows: opening, saving, a new file, unsaved changes.

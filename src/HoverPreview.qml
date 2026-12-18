@@ -12,16 +12,18 @@ Popup {
     property point location
     property string path
     property int position: 0
+    property var reference: null
     property var page: null
 
     // Keep the same timer while the pointer moves within one target. A
     // short grace period lets the pointer cross the gap into the preview.
-    function track(item, x, y, file, at, modifiers, delayMs) {
+    function track(item, x, y, file, at, modifiers, delayMs, pdf) {
         if (!file) { leave(item); return }
         dismiss.stop()
         const same = path === file && position === at && origin === item
         location = item.mapToItem(host.contentItem, x, y)
         origin = item
+        reference = pdf || null
         path = file
         position = at
         if (same && visible) return
@@ -50,7 +52,7 @@ Popup {
     function showPage() {
         pending.stop()
         if (!origin || !host.activePane) return
-        const target = renderer.preview(host.library, path, position)
+        const target = reference || renderer.preview(host.library, path, position)
         if (!target.url) return
         page = target
         x = Math.max(8, Math.min(host.width - width - 8, location.x))
@@ -59,6 +61,7 @@ Popup {
         open()
     }
     function visit() {
+        if (page.name && page.path) { host.openPdf(page); close(); return }
         const url = page.url
         close()
         host.closeOverlays()
@@ -100,14 +103,36 @@ Popup {
         Loader {
             id: contents
             anchors.fill: parent
-            active: popup.page !== null && !!popup.host.activePane
+            active: popup.page !== null && !popup.page.name && !!popup.host.activePane && !!popup.host.activePane.textEdit
             sourceComponent: ReadView {
                 pane: popup.host.activePane
                 preview: popup.page
             }
         }
+        Column {
+            anchors.fill: parent
+            anchors.margins: popup.ui.gap12
+            spacing: popup.ui.gap8
+            visible: !!popup.page?.name
+            Label {
+                width: parent.width
+                elide: Text.ElideMiddle
+                color: popup.ui.text
+                text: !parent.visible ? "" : popup.page.page
+                    ? qsTr("%1, p. %2").arg(popup.page.name).arg(popup.page.page) : popup.page.name
+            }
+            Loader {
+                width: parent.width
+                height: parent.height - y
+                property var pdf: parent.visible ? popup.page : null
+                property var component
+                onPdfChanged: if (pdf && pdf.exists && !component)
+                    component = Qt.createComponent(Qt.resolvedUrl("PdfThumbnail.qml"))
+                sourceComponent: pdf && pdf.exists && component?.status === Component.Ready ? component : null
+            }
+        }
         Rectangle {
-            visible: popup.position > 0
+            visible: !popup.page?.name && popup.position > 0
             width: 2
             height: popup.ui.s(20)
             y: popup.ui.gap12
@@ -131,7 +156,7 @@ Popup {
             anchors.margins: popup.ui.gap6
             iconName: "link"
             iconColor: popup.ui.text
-            tooltip: qsTr("Open note")
+            tooltip: popup.page?.name ? qsTr("Open PDF") : qsTr("Open note")
             onClicked: popup.visit()
         }
     }

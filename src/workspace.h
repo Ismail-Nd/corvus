@@ -56,6 +56,7 @@ class Workspace : public QAbstractListModel {
     QString status() const { return m_status; }
     Q_INVOKABLE void newTab(const QUrl &url = {});
     Q_INVOKABLE static QString referenceKind(const QUrl &url);
+    Q_INVOKABLE QVariantMap pdfLink(const QString &target, const QUrl &source, bool wiki) const;
     Q_INVOKABLE QVariantMap referenceSource(const QUrl &file) const;
     Q_INVOKABLE void openReference(const QUrl &url);
     Q_INVOKABLE void saveSession() const;

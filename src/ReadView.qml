@@ -61,7 +61,8 @@ Flickable {
     function activate(href) {
         const action = page.actions[href]
         if (!action || compact) return
-        if (action.task !== undefined) pane.backend.toggleTask(action.task, false)
+        if (action.pdf) host.openPdf(action.pdf)
+        else if (action.task !== undefined) pane.backend.toggleTask(action.task, false)
         else if (action.fold !== undefined) {
             const key = action.fold
             folds = folds.includes(key) ? folds.filter(x => x !== key) : folds.concat([key])
@@ -157,6 +158,16 @@ Flickable {
                 height: width
             }
         }
+        Keys.onPressed: event => {
+            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && event.modifiers === Qt.ControlModifier) {
+                const rect = positionToRectangle(cursorPosition)
+                const href = linkAt(rect.x + 1, rect.y + rect.height / 2)
+                if (reader.page.actions[href]?.pdf) {
+                    reader.activate(href)
+                    event.accepted = true
+                }
+            }
+        }
         onLinkActivated: href => reader.activate(href)
         MouseArea {
             anchors.fill: parent
@@ -167,7 +178,9 @@ Flickable {
             onPositionChanged: mouse => {
                 const action = reader.page.actions[body.linkAt(mouse.x, mouse.y)]
                 const preview = reader.host.pagePreview
-                if (action && action.path)
+                if (action && action.pdf)
+                    preview.track(body, mouse.x, mouse.y, action.pdf.path, action.pdf.page, mouse.modifiers, 600, action.pdf)
+                else if (action && action.path)
                     preview.track(body, mouse.x, mouse.y, action.path, action.position, mouse.modifiers, 600)
                 else preview.leave(body)
             }
