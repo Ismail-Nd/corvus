@@ -42,6 +42,8 @@ ApplicationWindow {
         }
         return null;
     }
+    readonly property bool homeActive: !!(activePane && activePane.referenceKind === "home")
+    function homeTag(tag) { showSidebar(); sidebar.showTag(tag); }
     readonly property bool referenceActive: !!(activePane && activePane.referenceKind)
     readonly property color pageColor: theme.background
     readonly property color textColor: theme.foreground
@@ -118,7 +120,7 @@ ApplicationWindow {
     property bool sidebarOverlayOpen: false
     property bool panelOverlayOpen: false
     readonly property bool sidebarShown: !chromeHidden && (sidebarFloats ? sidebarOverlayOpen : sidebarVisible)
-    readonly property bool panelShown: !chromeHidden && (panelFloats ? panelOverlayOpen : inspectorVisible)
+    readonly property bool panelShown: !homeActive && !chromeHidden && (panelFloats ? panelOverlayOpen : inspectorVisible)
     onSidebarFloatsChanged: sidebarOverlayOpen = false
     onPanelFloatsChanged: panelOverlayOpen = false
     function toggleSidebar() {
@@ -290,6 +292,7 @@ ApplicationWindow {
         case "new-template": activePane.chooseTemplate(activePane.textEdit.cursorPosition, activePane.textEdit.cursorPosition, true); break;
         case "new-note": createDialog.directory = false; createDialog.open(); break;
         case "new-folder": createDialog.directory = true; createDialog.open(); break;
+        case "home": closeOverlays(); workspace.openHome(); break;
         case "new-tab": workspace.newTab(); break;
         case "daily-settings": settingsSheet.show("daily"); break;
         case "calendar": sidebar.openCalendar(); break;
@@ -696,7 +699,7 @@ ApplicationWindow {
                 onChooseFolder: folderDialog.open()
                 onCreateRequested: function(directory) { createDialog.directory = directory; createDialog.open(); }
                 onMoveRequested: function(source, destination) { window.moveNote(source, destination); }
-                onDismissed: window.focusEditor()
+                onDismissed: { window.closeOverlays(); window.focusEditor(); }
             }
         }
 

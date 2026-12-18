@@ -75,11 +75,13 @@ Item {
             id: island
             required property int index
             objectName: index === 0 ? "documentIsland" : "paneIsland" + index
+            readonly property bool home: !!root.panes[index]?.home
+            height: home ? root.header : box.height
             radius: root.host.chromeHidden ? 0 : ui.islandRadius
             border.width: root.host.chromeHidden ? 0 : 1
             shadow: root.host.chromeHidden ? null : ui.shadowIsland
             readonly property rect box: root.bounds(index)
-            x: box.x; y: box.y; width: box.width; height: box.height
+            x: box.x; y: box.y; width: box.width
             ui: root.ui
             border.color: root.panes.length > 1 && index === root.workspace.activePane
                           ? ui.withAlpha(ui.accent, 0.5) : ui.islandBorder
@@ -126,6 +128,23 @@ Item {
                     typewriter: root.host.typewriterMode || root.host.focusMode
                     visible: !!root.panes[paneId] && root.panes[paneId].active === index
                     onCloseReady: root.host.finishTabClose(index)
+                    TapHandler {
+                        acceptedButtons: Qt.AllButtons
+                        onPressedChanged: if (pressed) root.workspace.focusPane(parent.paneId)
+                    }
+                }
+            }
+            DelegateChoice {
+                roleValue: "home"
+                delegate: HomePane {
+                    required property int paneId
+                    readonly property rect box: root.bounds(paneId)
+                    x: box.x; y: box.y + root.header + ui.islandGap
+                    width: box.width
+                    height: Math.max(0, box.height - root.header - ui.islandGap)
+                    ui: root.ui
+                    host: root.host
+                    visible: !!root.panes[paneId] && root.panes[paneId].active === index
                     TapHandler {
                         acceptedButtons: Qt.AllButtons
                         onPressedChanged: if (pressed) root.workspace.focusPane(parent.paneId)

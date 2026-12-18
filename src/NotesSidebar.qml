@@ -339,6 +339,11 @@ Rectangle {
                 }
             }
             SideButton {
+                objectName: "homeButton"
+                iconName: "home"; tooltip: qsTr("Home")
+                onClicked: { sidebar.workspace.openHome(); sidebar.dismissed(); }
+            }
+            SideButton {
                 objectName: "newNoteButton"
                 visible: sidebar.hasFolder
                 iconName: "edit"; tooltip: qsTr("New note")

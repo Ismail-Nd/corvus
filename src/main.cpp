@@ -166,6 +166,7 @@ int main(int argc, char *argv[]) {
 
     backend.setParentWindow(qobject_cast<QWindow *>(engine.rootObjects().constFirst()));
 
+    workspace->openStartupHome();
     const QStringList args = app.arguments();
     if (args.size() > 1) {
         const auto url = QUrl::fromLocalFile(QFileInfo(args.at(1)).absoluteFilePath());

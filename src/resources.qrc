@@ -2,6 +2,12 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="UiTokens.qml">UiTokens.qml</file>
+        <file>icons/home.svg</file>
+        <file>HomeCard.qml</file>
+        <file>HomePill.qml</file>
+        <file>HomeActivity.qml</file>
+        <file>HomeToday.qml</file>
+        <file>HomePane.qml</file>
         <file>ReferencePane.qml</file>
         <file>ImageReference.qml</file>
         <file>PdfThumbnail.qml</file>

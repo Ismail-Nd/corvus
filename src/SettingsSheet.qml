@@ -620,6 +620,16 @@ Popup {
             }
             SettingsRow {
                 ui: sheet.ui
+                label: qsTr("Open Home at startup")
+                SettingsSwitch {
+                    ui: sheet.ui
+                    objectName: "openHome"
+                    checked: sheet.store.openHome
+                    onToggled: on => sheet.store.set("openHome", on)
+                }
+            }
+            SettingsRow {
+                ui: sheet.ui
                 label: qsTr("Update links when renaming")
                 description: qsTr("Rewrites links in other notes when a note gets a new name.")
                 SettingsSwitch {

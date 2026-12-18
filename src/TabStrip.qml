@@ -322,7 +322,7 @@ Rectangle {
 
         BarButton {
             objectName: "inspectorToggle"
-            visible: strip.workspace.panes.length === 1
+            visible: strip.workspace.panes.length === 1 && !strip.pane.home
             iconName: "panel-right"
             checkedLook: strip.inspectorOpen
             tooltip: strip.inspectorOpen ? qsTr("Hide right panel (Ctrl+Shift+I)") : qsTr("Show right panel (Ctrl+Shift+I)")

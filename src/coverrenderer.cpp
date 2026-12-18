@@ -245,7 +245,8 @@ QImage CoverRenderer::render(const QVariantMap &cover, QSize size, quint32 seed)
     if (radius < 0) mask.addEllipse(QRectF(image.rect()));
     else {
         mask.addRoundedRect(QRectF(image.rect()), radius, radius);
-        mask.addRect(0, radius, size.width(), size.height() - radius);
+        if (!cover.value("roundBottom").toBool())
+            mask.addRect(0, radius, size.width(), size.height() - radius);
         mask.setFillRule(Qt::WindingFill);
     }
     painter.setClipPath(mask);
