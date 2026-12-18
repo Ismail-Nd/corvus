@@ -107,7 +107,7 @@ Item {
         { id: "close-tab", group: "navigation", icon: "close", title: qsTr("Close tab"), keys: ["Ctrl+W"], owner: "main",
           enabled: !hasPane || !host.workspace.panes[host.workspace.activePane].activePinned },
         { id: "find", group: "navigation", icon: "search", title: hasHost && host.referenceActive ? qsTr("Search in PDF") : qsTr("Find in note"),
-          enabled: !hasHost || !host.referenceActive || (host.activePane.pdf && host.activePane.ready), keys: ["Ctrl+F"], owner: "pane" },
+          enabled: !hasPane || !host.referenceActive || (host.activePane.pdf && host.activePane.ready), keys: ["Ctrl+F"], owner: "pane" },
         { id: "search-pdf", group: "navigation", icon: "search", title: qsTr("Search in PDF"),
           keys: [], owner: "registry", enabled: hasPane && !host.referenceActive && !!host.visiblePdf },
         { id: "replace", group: "navigation", icon: "replace", title: qsTr("Find and replace"), keys: ["Ctrl+H"], owner: "pane" },
