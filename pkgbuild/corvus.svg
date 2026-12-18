@@ -1,20 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <title>Corvus</title>
-  <desc>A white crow in flight rises from the curved edge of a dark page. Its far wing fades behind its back beneath lavender and cream pages.</desc>
-  <defs>
-    <clipPath id="tile">
-      <rect width="512" height="512" rx="138"/>
-    </clipPath>
-    <linearGradient id="wing" gradientUnits="userSpaceOnUse" x1="297" y1="207" x2="245" y2="307">
-      <stop stop-color="#fff"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-  <g clip-path="url(#tile)">
-    <path fill="#ffe9a7" d="M0 0H512V215H0Z"/>
-    <path fill="#9984f6" d="M0 171Q0 68 102 78L417 109Q512 118 512 213V350H0Z"/>
-    <path fill="#0c0c12" d="M0 310Q0 215 95 204L408 168Q512 156 512 260V512H0Z"/>
-    <path fill="url(#wing)" d="M213 323Q219 254 297 207Q293 245 271 268L290 258Q279 298 264 324Z"/>
-    <path fill="#fff" d="M95 204C187 193 221 316 269 285C298 269 297 228 345 223Q374 220 395 239Q450 244 456 287Q435 269 377 274L432 284Q410 296 384 296L368 324L367 311Q353 378 260 391Q201 432 150 451Q119 445 91 409Q143 393 205 350Q160 337 138 299L165 309Q120 276 110 242L136 257Q106 227 95 204Z"/>
-  </g>
+  <desc>A rounded tile of three stacked, gently tilted layers: cream, lavender and a near-black front page.</desc>
+  <rect x="32" y="32" width="448" height="448" rx="104" fill="#ffe9a7"/>
+  <path fill="#9984f6" d="M32 230Q32 150 112 156L404 180Q480 186 480 262V376A104 104 0 0 1 376 480H136A104 104 0 0 1 32 376Z"/>
+  <path fill="#0c0c12" d="M32 362Q32 292 108 284L400 254Q480 246 480 322V376A104 104 0 0 1 376 480H136A104 104 0 0 1 32 376Z"/>
 </svg>

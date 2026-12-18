@@ -303,22 +303,14 @@ Rectangle {
                 }
                 contentItem: RowLayout {
                     spacing: ui.s(6)
-                    // The Corvus crow on its dark tile, a small copy of the app icon.
-                    Rectangle {
+                    // The Corvus icon, small.
+                    Image {
                         objectName: "corvusMark"
                         Layout.preferredWidth: ui.s(24); Layout.preferredHeight: ui.s(24)
-                        color: "#0c0c12"; radius: ui.gap8
-                        border.width: ui.dark ? 1 : 0
-                        border.color: ui.islandBorder
-                        Image {
-                            anchors.centerIn: parent
-                            width: parent.width - ui.s(5)
-                            height: width
-                            source: Qt.resolvedUrl("icons/corvus-mark.svg")
-                            sourceSize: Qt.size(width * 2, height * 2)
-                            fillMode: Image.PreserveAspectFit
-                            smooth: true
-                        }
+                        source: Qt.resolvedUrl("icons/corvus-mark.svg")
+                        sourceSize: Qt.size(width * 2, height * 2)
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
                     }
                     Label {
                         Layout.fillWidth: true
