@@ -310,6 +310,107 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void quotesPdfAndFollowsPageLinks() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Paper.pdf");
+        {
+            QPdfWriter writer(path);
+            QPainter painter(&writer);
+            painter.drawText(100, 200, "Introduction");
+            QVERIFY(writer.newPage());
+            painter.drawText(100, 200, "Field observations");
+        }
+        const auto note = dir.filePath("Study.md");
+        const auto source = "[[Paper.pdf#page=2]]\n\n[First page](" + QUrl::fromLocalFile(path).toEncoded() + "#page=1)";
+        writeFile(note, source);
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(note);
+        QVERIFY(editor);
+        auto *workspace = workspaceOf(notes);
+        const auto count = workspace->rowCount();
+        editor->setProperty("cursorPosition", 5);
+        QTest::keyClick(notes.window, Qt::Key_Return, Qt::ControlModifier);
+        QTRY_COMPARE(notes.currentPath(), path);
+        QTRY_VERIFY(notes.pane()->property("ready").toBool() || !notes.pane()->property("errorText").toString().isEmpty());
+        if (notes.pane()->property("errorText").toString().contains("qt6-webengine"))
+            QSKIP("QtQuick.Pdf unavailable");
+        auto *view = findInWindow<QQuickItem *>(notes.window, "pdfReference");
+        QVERIFY(view);
+        QTRY_COMPARE(view->property("page").toInt(), 1);
+        QVERIFY(!notes.pane()->property("canQuote").toBool());
+        QVERIFY(QMetaObject::invokeMethod(notes.pane(), "quoteSelection",
+            Q_ARG(QVariant, QString("  Wild  flo-\r\n wers\n in bloom.  ")), Q_ARG(QVariant, 2)));
+        QCOMPARE(editor->property("text").toString(), QString::fromUtf8(source.left(5))
+            + "\n\n> Wild flowers in bloom.\n> — [[Paper.pdf#page=2]]\n\n" + QString::fromUtf8(source.mid(5)));
+        QCOMPARE(notes.currentPath(), path);
+        QVERIFY(notes.pane()->hasActiveFocus());
+        workspace->focusPane(0);
+        editor->forceActiveFocus();
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(editor->property("text").toString(), QString::fromUtf8(source));
+        notes.window->setProperty("viewMode", "read");
+        auto *body = findInWindow<QQuickItem *>(notes.pane(), "readText");
+        QVERIFY(body);
+        auto *doc = body->property("textDocument").value<QQuickTextDocument *>()->textDocument();
+        QTRY_VERIFY(doc->toPlainText().contains("First page"));
+        QRectF box;
+        const int pos = doc->toPlainText().indexOf("First page") + 2;
+        QVERIFY(QMetaObject::invokeMethod(body, "positionToRectangle", Q_RETURN_ARG(QRectF, box), Q_ARG(int, pos)));
+        const auto point = body->mapToScene(box.center() + QPointF(3, 0)).toPoint();
+        QTest::mouseMove(notes.window, point);
+        auto *preview = findInWindow<QObject *>(notes.window, "hoverPreview");
+        QTRY_VERIFY(preview && preview->property("opened").toBool());
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(!preview->property("visible").toBool());
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier, point);
+        QTRY_COMPARE(notes.currentPath(), path);
+        QTRY_COMPARE(view->property("page").toInt(), 0);
+        QCOMPARE(workspace->rowCount(), count + 1);
+        QVERIFY(!QFileInfo::exists(path + ".md"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void missingPdfIsNotANote() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Study.md");
+        writeFile(path, "[[Missing.pdf#page=3]]");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        QTRY_COMPARE(notes.library->noteCount(), 1);
+        QVERIFY(notes.library->index().outgoing(path).isEmpty());
+        editor->setProperty("cursorPosition", 4);
+        QTest::keyClick(notes.window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(notes.currentPath(), path);
+        auto *dialog = findInWindow<QObject *>(notes.window, "createLinkDialog");
+        QVERIFY(dialog && !dialog->property("visible").toBool());
+        QVERIFY(!QFileInfo::exists(dir.filePath("Missing.pdf.md")));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void quotesImageReference() {
+        QTemporaryDir dir;
+        const auto note = dir.filePath("Field.md");
+        writeFile(note, "Field");
+        const auto image = dir.filePath("Map.png");
+        QImage picture(64, 64, QImage::Format_RGB32);
+        picture.fill(Qt::green);
+        QVERIFY(picture.save(image));
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(note);
+        QVERIFY(editor);
+        editor->setProperty("cursorPosition", 5);
+        workspaceOf(notes)->openReference(QUrl::fromLocalFile(image));
+        QTRY_VERIFY(notes.pane()->property("ready").toBool());
+        QTest::keyClick(notes.window, Qt::Key_Q, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(editor->property("text").toString(), "Field\n\n![[Map.png]]\nMap.png");
+        QCOMPARE(notes.currentPath(), image);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void readsPdfAndReportsCorruption() {
         QTemporaryDir dir;
         const auto path = dir.filePath("Paper.pdf");

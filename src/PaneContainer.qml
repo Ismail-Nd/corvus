@@ -19,6 +19,7 @@ Item {
             const note = itemAt(i);
             if (!note || !note.textEdit || note.paneId === reference.paneId || note.backend === host.graphDocument)
                 continue;
+            if (!note.backend.fileUrl.toString() && !note.textEdit.length) continue;
             if (!best || note.lastActive > best.lastActive) best = note;
         }
         return best;
