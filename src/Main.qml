@@ -227,7 +227,11 @@ ApplicationWindow {
         target: window.current
         function onFileUrlChanged() { Qt.callLater(window.applyPendingJump); }
     }
-    onActivePaneChanged: Qt.callLater(applyPendingJump)
+    property int activationOrder: 0
+    onActivePaneChanged: {
+        if (activePane && activePane.textEdit) activePane.lastActive = ++activationOrder;
+        Qt.callLater(applyPendingJump);
+    }
     onReferenceActiveChanged: if (activePane) activePane.focusEditor()
 
     readonly property alias pagePreview: preview

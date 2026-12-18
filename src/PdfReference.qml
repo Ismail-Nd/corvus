@@ -11,6 +11,23 @@ Item {
     readonly property int page: Math.max(0, reader.currentPage)
     // PdfMultiPageView exposes page navigation but not the scroll offset.
     readonly property var table: reader.children.find(child => child instanceof TableView)
+    // The selection can be on a different page than the navigator's current page.
+    readonly property var selection: {
+        if (!reader.selectedText || !table) return null;
+        for (let row = Math.max(0, table.topRow); row <= table.bottomRow; ++row) {
+            const cell = table.itemAtCell(0, row);
+            if (cell && cell.selection && cell.selection.text === reader.selectedText)
+                return cell.selection;
+        }
+        return null;
+    }
+    readonly property string selectedText: selection ? selection.text : ""
+    readonly property int selectionPage: selection ? selection.page : page
+    readonly property point selectionEnd: {
+        if (!selection) return Qt.point(0, 0);
+        const scroll = table.contentY + table.contentX;
+        return selection.mapToItem(root, selection.to);
+    }
     property bool initialized: false
     property bool fitting: true
     property var saved: ({})
@@ -48,6 +65,15 @@ Item {
         initialized = true;
     }
 
+    // Qt adds scrollbar space to the page delegate and a left inset to the table.
+    // Center that delegate in the viewport while fitted, including after jumps.
+    Binding {
+        target: root.table || null
+        property: "contentX"
+        when: root.fitting && !!root.table && root.table.contentWidth > 0
+        value: root.table ? (root.table.contentWidth - root.width) / 2 + root.table.x : 0
+        restoreMode: Binding.RestoreNone
+    }
     PdfDocument { id: pdf }
     PdfMultiPageView {
         id: reader

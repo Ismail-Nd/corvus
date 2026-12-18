@@ -15,6 +15,18 @@ Item {
     property var workspace
     required property var ui
     property int tabIndex: 0
+    property int lastActive: 0
+    property bool hadCaret: false
+    function insertReference(markdown) {
+        const at = hadCaret ? editor.cursorPosition : editor.length;
+        const left = editor.getText(Math.max(0, at - 2), at);
+        const right = editor.getText(at, Math.min(editor.length, at + 2));
+        const prefix = !at || left.endsWith("\n\n") ? "" : left.endsWith("\n") ? "\n" : "\n\n";
+        const suffix = at === editor.length || right.startsWith("\n\n") ? "" : right.startsWith("\n") ? "\n" : "\n\n";
+        backend.replaceRange(at, at, prefix + markdown + suffix);
+        editor.cursorPosition = at + prefix.length + markdown.length;
+        hadCaret = true;
+    }
     property alias textEdit: editor
     // A note that opens with its own H1 shows that heading, so a cover
     // leaves its title off rather than print the name twice.
@@ -1372,6 +1384,7 @@ Item {
                 wrapMode: TextEdit.Wrap
                 selectByMouse: true
                 persistentSelection: true
+                onActiveFocusChanged: if (activeFocus) win.hadCaret = true
                 activeFocusOnPress: true
                 color: win.textColor
                 selectedTextColor: win.selectionTextColor

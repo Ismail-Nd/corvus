@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -125,6 +126,15 @@ QString Workspace::referenceKind(const QUrl &url) {
         return "pdf";
     static const QSet<QString> images{"png", "jpg", "jpeg", "webp", "gif", "svg"};
     return images.contains(suffix) ? QStringLiteral("image") : QString();
+}
+
+QVariantMap Workspace::referenceSource(const QUrl &file) const {
+    const QString path = file.toLocalFile();
+    const QString relative = QDir(folderPath()).relativeFilePath(path);
+    const bool wiki = !folderPath().isEmpty() && !relative.startsWith("../")
+        && !relative.contains(QRegularExpression(R"([\[\]#^|])"));
+    return {{"name", file.fileName()}, {"wiki", wiki ? relative : QString()},
+            {"url", QString::fromUtf8(file.toEncoded()).replace("(", "%28").replace(")", "%29")}};
 }
 
 void Workspace::openReference(const QUrl &url) {

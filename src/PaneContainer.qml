@@ -13,6 +13,16 @@ Item {
     readonly property int count: editors.count
     readonly property int header: host.chromeHidden ? 0 : ui.documentHeaderHeight
     function itemAt(index) { return editors.itemAt(index); }
+    function quoteTarget(reference) {
+        let best = null;
+        for (let i = 0; i < count; ++i) {
+            const note = itemAt(i);
+            if (!note || !note.textEdit || note.paneId === reference.paneId || note.backend === host.graphDocument)
+                continue;
+            if (!best || note.lastActive > best.lastActive) best = note;
+        }
+        return best;
+    }
     function saveReferences() {
         for (let i = 0; i < editors.count; ++i) {
             const pane = itemAt(i);

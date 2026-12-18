@@ -23,6 +23,28 @@ Item {
     property var component
     clip: true
 
+    readonly property bool canQuote: ready && (!pdf || view.selectedText.trim().length > 0)
+    function quote() {
+        if (canQuote) quoteSelection(pdf ? view.selectedText : "", pdf ? view.selectionPage + 1 : 0);
+    }
+    function quoteSelection(text, page) {
+        const clean = text.replace(/[-\u00ad][ \t]*[\r\n\u2028\u2029]+\s*/g, "")
+                          .replace(/\s+/g, " ").trim();
+        if (pdf && !clean) return;
+        activate();
+        const note = host.paneContainer.quoteTarget(pane);
+        if (!note) {
+            host.showToast(qsTr("Open a note to quote into"));
+            return;
+        }
+        const source = host.workspace.referenceSource(document.fileUrl);
+        const fragment = pdf ? "#page=" + page : "";
+        const label = pdf ? qsTr("%1, p. %2").arg(source.name).arg(page) : source.name;
+        const link = source.wiki ? "[[" + source.wiki + fragment + "]]"
+            : "[" + label.replace(/([\\\[\]])/g, "\\$1") + "](" + source.url + fragment + ")";
+        note.insertReference(pdf ? "> " + clean + "\n> — " + link : "!" + link + "\n" + source.name);
+        host.showToast(pdf ? qsTr("Quoted page %1").arg(page) : qsTr("Quoted %1").arg(source.name));
+    }
     function requestClose() { savePosition(); host.finishTabClose(index); }
     function focusEditor() { forceActiveFocus(); }
     function activate() {
@@ -101,6 +123,28 @@ Item {
         iconColor: pane.ui.text
         iconSize: pane.ui.iconSize
     }
+    component QuoteButton: Tool {
+        iconName: "quote"
+        tooltip: qsTr("Quote to note")
+        enabled: pane.canQuote
+        onClicked: pane.quote()
+    }
+    Rectangle {
+        readonly property point at: pane.pdf && pane.canQuote ? pane.view.selectionEnd : Qt.point(0, 0)
+        onAtChanged: { settled = false; delay.restart(); }
+        property bool settled: false
+        Timer { id: delay; interval: 300; onTriggered: parent.settled = true }
+        visible: pane.pdf && pane.canQuote && settled && !pane.host.chromeHidden
+                 && at.y >= 0 && at.y < pane.height
+        width: floating.width + pane.ui.gap8
+        height: width
+        x: Math.max(0, Math.min(pane.width - width, loader.x + at.x - width / 2))
+        y: loader.y + at.y + (at.y + height + pane.ui.gap16 < loader.height ? pane.ui.gap8 : -height - pane.ui.gap16)
+        color: pane.ui.floating
+        border.color: pane.ui.outline
+        radius: pane.ui.radiusCard
+        QuoteButton { id: floating; anchors.centerIn: parent }
+    }
     Island {
         ui: pane.ui
         anchors.horizontalCenter: parent.horizontalCenter
@@ -167,6 +211,7 @@ Item {
                 tooltip: pane.pdf ? qsTr("Fit width") : qsTr("Fit to pane")
                 onClicked: pane.zoom("reset-size")
             }
+            QuoteButton { visible: pane.ready }
             Tool {
                 iconName: "window"
                 tooltip: qsTr("Open in default app")
