@@ -181,7 +181,7 @@ QVariantMap FrontmatterWriter::change(const QString &text, const QString &oldKey
                     if (tag.startsWith('#')) tag.remove(0, 1);
             scalar = lines.isEmpty() || items.isEmpty() ? flowList(items, key.scalar, original) : QString();
         } else if (type == "text") {
-            scalar = quoted(scalar, key.scalar);
+            scalar = quoted(scalar, adding && newKey == "source" ? QStringLiteral("\"") : key.scalar);
         } else if (type == "checkbox") {
             scalar = value.toBool() ? "true" : "false";
         } else if (type == "number") {

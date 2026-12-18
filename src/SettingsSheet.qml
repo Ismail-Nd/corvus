@@ -527,6 +527,16 @@ Popup {
             }
             SettingsRow {
                 ui: sheet.ui
+                label: qsTr("Open a note's source automatically")
+                SettingsSwitch {
+                    ui: sheet.ui
+                    objectName: "autoOpenSource"
+                    checked: sheet.store.autoOpenSource
+                    onToggled: function(on) { sheet.store.set("autoOpenSource", on); }
+                }
+            }
+            SettingsRow {
+                ui: sheet.ui
                 label: qsTr("Show created and edited dates")
                 description: qsTr("A line under the note's title.")
                 SettingsSwitch {

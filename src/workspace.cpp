@@ -68,7 +68,7 @@ void Workspace::setActiveIndex(int index) {
     emit panesChanged();
     emit activeChanged();
 }
-void Workspace::append(Backend *document, const QUrl &url, int pane) {
+void Workspace::append(Backend *document, const QUrl &url, int pane, bool activate) {
     const int row = m_tabs.size();
     beginInsertRows({}, row, row);
     const auto kind = referenceKind(url);
@@ -90,7 +90,8 @@ void Workspace::append(Backend *document, const QUrl &url, int pane) {
         syncEditors(document, true);
         Snapshots(folderPath(), document->fileUrl().toLocalFile()).capture(document->currentDocumentText());
     });
-    setActiveIndex(row);
+    if (activate) setActiveIndex(row);
+    else emit panesChanged();
 }
 void Workspace::newTab(const QUrl &url) {
     if (!referenceKind(url).isEmpty())
@@ -98,7 +99,7 @@ void Workspace::newTab(const QUrl &url) {
     else
         createTab(url, activePane());
 }
-void Workspace::createTab(const QUrl &url, int pane) {
+void Workspace::createTab(const QUrl &url, int pane, bool activate) {
     auto *b = new Backend(this);
     if (auto *initial = qobject_cast<Backend *>(parent())) {
         b->setDarkMode(initial->darkMode());
@@ -117,7 +118,7 @@ void Workspace::createTab(const QUrl &url, int pane) {
                 [initial, b] { initial->setEditorFont(b->editorFont()); });
         b->setParentWindow(initial->parentWindow());
     }
-    append(b, url, pane);
+    append(b, url, pane, activate);
 }
 QString Workspace::referenceKind(const QUrl &url) {
     if (!url.isLocalFile())
@@ -142,7 +143,30 @@ QVariantMap Workspace::referenceSource(const QUrl &file) const {
             {"url", QString::fromUtf8(file.toEncoded()).replace("(", "%28").replace(")", "%29")}};
 }
 
-void Workspace::openReference(const QUrl &url) {
+QVariantList Workspace::noteSources(const QStringList &values, const QUrl &note) const {
+    QVariantList result;
+    const QDir base(note.isEmpty() ? folderPath() : QFileInfo(note.toLocalFile()).absolutePath());
+    for (auto value : values) {
+        value = value.trimmed();
+        const bool wiki = value.startsWith("[[") && value.endsWith("]]");
+        if (wiki)
+            value = value.mid(2, value.size() - 4).section('|', 0, 0).section('#', 0, 0).trimmed();
+        const QUrl url(value);
+        if (!url.isRelative() && !url.isLocalFile())
+            continue;
+        const QString name = url.isLocalFile() ? url.toLocalFile() : value;
+        QString path = base.absoluteFilePath(name);
+        const QString vaultPath = QDir(folderPath()).absoluteFilePath(name);
+        if (!folderPath().isEmpty() && (wiki || !QFileInfo(path).isFile()) && QFileInfo(vaultPath).isFile())
+            path = vaultPath;
+        const auto file = QUrl::fromLocalFile(QDir::cleanPath(path));
+        if (!referenceKind(file).isEmpty() && QFileInfo(path).isFile())
+            result.append(QVariantMap{{"name", file.fileName()}, {"url", file}});
+    }
+    return result;
+}
+
+void Workspace::openReference(const QUrl &url, bool activate) {
     if (referenceKind(url).isEmpty() || !activeBackend())
         return;
     const auto file = QUrl::fromLocalFile(QFileInfo(url.toLocalFile()).absoluteFilePath());
@@ -163,11 +187,15 @@ void Workspace::openReference(const QUrl &url) {
     }
     for (int i = 0; i < rowCount(); ++i) {
         if (m_tabs[i].pane == target && m_tabs[i].document->fileUrl() == file) {
-            setActiveIndex(i);
+            if (activate) setActiveIndex(i);
+            else if (m_panes[target].active != i) {
+                m_panes[target].active = i;
+                emit panesChanged();
+            }
             return;
         }
     }
-    createTab(file, target);
+    createTab(file, target, activate);
 }
 
 void Workspace::openFile(const QUrl &url) {

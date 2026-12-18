@@ -17,14 +17,51 @@ Item {
     property int tabIndex: 0
     property int lastActive: 0
     property bool hadCaret: false
-    function insertReference(markdown) {
-        const at = hadCaret ? editor.cursorPosition : editor.length;
+    readonly property var sourceRow: propertyRows.find(row => row.key.toLowerCase() === "source")
+    readonly property var sources: {
+        if (!sourceRow || !workspace) return [];
+        const value = sourceRow.value;
+        return workspace.noteSources(typeof value === "string" ? [value] : value && value.length ? value : [], backend.fileUrl);
+    }
+    function sourceVisible(url) {
+        return workspace.panes.some(p => {
+            const item = hostWindow.paneContainer.itemAt(p.active);
+            return item && item.referenceKind && item.document.fileUrl.toString() === url.toString();
+        });
+    }
+    function openSource(url) {
+        workspace.activeIndex = tabIndex;
+        workspace.openReference(url);
+    }
+    function autoOpen() {
+        if (hostWindow.activePane === win && hostWindow.settings.autoOpenSource && sources.length
+                && !sourceVisible(sources[0].url))
+            workspace.openReference(sources[0].url, false);
+    }
+    onLastActiveChanged: Qt.callLater(autoOpen)
+    Connections {
+        target: win.backend
+        function onFileUrlChanged() { Qt.callLater(win.autoOpen); }
+    }
+    function sourceChange(source) {
+        const key = sourceRow ? sourceRow.key : "";
+        return yaml.change(editor.text, key, key || "source", "text",
+                           source.wiki ? "[[" + source.wiki + "]]" : source.url);
+    }
+    function setSource(source) {
+        const change = sourceChange(source);
+        if (!change.error) backend.replaceRange(change.start, change.end, change.replacement);
+    }
+    function insertReference(markdown, source) {
+        const change = sourceRow ? null : sourceChange(source);
+        const at = Math.max(yaml.header.length, hadCaret ? editor.cursorPosition : editor.length);
         const left = editor.getText(Math.max(0, at - 2), at);
         const right = editor.getText(at, Math.min(editor.length, at + 2));
         const prefix = !at || left.endsWith("\n\n") ? "" : left.endsWith("\n") ? "\n" : "\n\n";
         const suffix = at === editor.length || right.startsWith("\n\n") ? "" : right.startsWith("\n") ? "\n" : "\n\n";
-        backend.replaceRange(at, at, prefix + markdown + suffix);
-        editor.cursorPosition = at + prefix.length + markdown.length;
+        const header = change && !change.error ? change : null;
+        backend.replaceRange(at, at, prefix + markdown + suffix, header || {});
+        editor.cursorPosition = at + prefix.length + markdown.length + (header ? header.replacement.length : 0);
         hadCaret = true;
     }
     property alias textEdit: editor

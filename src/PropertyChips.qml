@@ -52,11 +52,47 @@ Flow {
     }
 
     Repeater {
+        model: chips.pane.sources
+        delegate: Chip {
+            id: sourceChip
+            required property var modelData
+            readonly property bool showing: chips.pane.sourceVisible(modelData.url)
+            objectName: showing ? "propertyChip-source" : "openSource"
+            enabled: true
+            text: showing ? modelData.name : qsTr("Open source · %1").arg(modelData.name)
+            onClicked: chips.pane.openSource(modelData.url)
+            onPressAndHold: if (chips.editable) chips.pane.editProperty(sourceChip, chips.pane.sourceRow.key)
+            contentItem: Row {
+                spacing: chips.ui.gap6
+                OutlineIcon {
+                    name: "file"
+                    width: chips.ui.small
+                    height: width
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: chips.ui.muted
+                }
+                Text {
+                    width: Math.min(implicitWidth, Math.max(0, chips.width - chips.ui.gap16 - chips.ui.small - chips.ui.gap6))
+                    height: sourceChip.height
+                    text: sourceChip.text
+                    textFormat: Text.PlainText
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    font.family: chips.ui.uiFont
+                    font.pixelSize: chips.ui.small
+                    color: chips.ui.text
+                }
+            }
+        }
+    }
+
+    Repeater {
         id: properties
         model: chips.pane.propertyRows
         delegate: Chip {
             id: item
             required property var modelData
+            visible: modelData.key.toLowerCase() !== "source" || !chips.pane.sources.length
             readonly property string valueText: chips.display(modelData)
             readonly property bool tags: modelData.type === "tags" && modelData.text !== ""
             objectName: "propertyChip-" + modelData.key

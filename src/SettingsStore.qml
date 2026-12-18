@@ -33,6 +33,7 @@ QtObject {
     property string defaultViewMode: read("prefs/defaultViewMode", "last")
     // What Tab types outside a list: "tab", "2" or "4" spaces.
     property string indent: read("prefs/indent", "tab")
+    property bool autoOpenSource: read("prefs/autoOpenSource", false)
     // The Created · Edited line under a note's title.
     property bool showMetaLine: read("prefs/showMetaLine", true)
 
@@ -52,6 +53,7 @@ QtObject {
 
     readonly property var keys: ({
         measure: "prefs/measure", defaultViewMode: "prefs/defaultViewMode", indent: "prefs/indent",
+        autoOpenSource: "prefs/autoOpenSource",
         showMetaLine: "prefs/showMetaLine", newNoteLocation: "prefs/newNoteLocation",
         newNoteFolder: "prefs/newNoteFolder", attachmentsFolder: "attachmentsFolder",
         linkFormat: "prefs/linkFormat", linkStyle: "prefs/linkStyle",

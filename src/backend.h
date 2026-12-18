@@ -126,7 +126,7 @@ public:
     Q_INVOKABLE int cursorPositionStep(int position, int direction) const;
     Q_INVOKABLE void setSearchHighlight(const QString &query, int currentMatchStart);
     Q_INVOKABLE QVariantList searchMatches(const QString &query) const;
-    Q_INVOKABLE void replaceRange(int start, int end, const QString &text);
+    Q_INVOKABLE void replaceRange(int start, int end, const QString &text, const QVariantMap &headerEdit = {});
     Q_INVOKABLE bool insideFence(int position) const;
     Q_INVOKABLE QVariantMap windowGeometry() const;
     Q_INVOKABLE void saveWindowGeometry(int x, int y, int width, int height, bool maximized);

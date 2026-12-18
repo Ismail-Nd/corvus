@@ -287,6 +287,7 @@ ApplicationWindow {
         case "daily-settings": settingsSheet.show("daily"); break;
         case "calendar": sidebar.openCalendar(); break;
         case "daily": if (library) library.openDailyNote(); break;
+        case "set-source": if (referenceActive) activePane.setSource(); break;
         case "reference": referenceDialog.open(); break;
         case "open": current.openDialog(); break;
         case "save": current.save(); break;

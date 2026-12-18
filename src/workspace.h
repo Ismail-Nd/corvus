@@ -58,7 +58,8 @@ class Workspace : public QAbstractListModel {
     Q_INVOKABLE static QString referenceKind(const QUrl &url);
     Q_INVOKABLE QVariantMap pdfLink(const QString &target, const QUrl &source, bool wiki) const;
     Q_INVOKABLE QVariantMap referenceSource(const QUrl &file) const;
-    Q_INVOKABLE void openReference(const QUrl &url);
+    Q_INVOKABLE void openReference(const QUrl &url, bool activate = true);
+    Q_INVOKABLE QVariantList noteSources(const QStringList &values, const QUrl &note) const;
     Q_INVOKABLE void saveSession() const;
     Q_INVOKABLE void initializeWindow(QWindow *window);
     Q_INVOKABLE void openFile(const QUrl &url);
@@ -108,8 +109,8 @@ class Workspace : public QAbstractListModel {
     bool eventFilter(QObject *watched, QEvent *event) override;
     QJsonObject layoutState() const;
     QVariantMap applyLayout(const QJsonObject &layout);
-    void append(Backend *document, const QUrl &url = {}, int pane = 0);
-    void createTab(const QUrl &url, int pane);
+    void append(Backend *document, const QUrl &url = {}, int pane = 0, bool activate = true);
+    void createTab(const QUrl &url, int pane, bool activate = true);
     void syncEditors(Backend *source, bool saved);
     void repairPanes();
     struct Pane {

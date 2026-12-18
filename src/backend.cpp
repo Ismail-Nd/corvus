@@ -927,7 +927,7 @@ QVariantList Backend::searchMatches(const QString &query) const {
 }
 
 // One edit command, so a single undo takes the whole replacement back.
-void Backend::replaceRange(int start, int end, const QString &text) {
+void Backend::replaceRange(int start, int end, const QString &text, const QVariantMap &headerEdit) {
     if (!m_document)
         return;
     const int last = m_document->characterCount() - 1;
@@ -936,6 +936,12 @@ void Backend::replaceRange(int start, int end, const QString &text) {
     cursor.setPosition(qBound(0, start, last));
     cursor.setPosition(qBound(0, end, last), QTextCursor::KeepAnchor);
     cursor.insertText(text);
+    // Apply the earlier edit last so both ranges use original document offsets.
+    if (!headerEdit.isEmpty()) {
+        cursor.setPosition(headerEdit.value("start").toInt());
+        cursor.setPosition(headerEdit.value("end").toInt(), QTextCursor::KeepAnchor);
+        cursor.insertText(headerEdit.value("replacement").toString());
+    }
     cursor.endEditBlock();
 }
 

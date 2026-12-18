@@ -24,6 +24,11 @@ Item {
     clip: true
 
     readonly property bool canQuote: ready && (!pdf || view.selectedText.trim().length > 0)
+    function setSource() {
+        const note = host.paneContainer.quoteTarget(pane);
+        if (note) note.setSource(host.workspace.referenceSource(document.fileUrl));
+        else host.showToast(qsTr("Open a note to quote into"));
+    }
     function quote() {
         if (canQuote) quoteSelection(pdf ? view.selectedText : "", pdf ? view.selectionPage + 1 : 0);
     }
@@ -42,7 +47,7 @@ Item {
         const label = pdf ? qsTr("%1, p. %2").arg(source.name).arg(page) : source.name;
         const link = source.wiki ? "[[" + source.wiki + fragment + "]]"
             : "[" + label.replace(/([\\\[\]])/g, "\\$1") + "](" + source.url + fragment + ")";
-        note.insertReference(pdf ? "> " + clean + "\n> — " + link : "!" + link + "\n" + source.name);
+        note.insertReference(pdf ? "> " + clean + "\n> — " + link : "!" + link + "\n" + source.name, source);
         host.showToast(pdf ? qsTr("Quoted page %1").arg(page) : qsTr("Quoted %1").arg(source.name));
     }
     property int pendingPage: 0
@@ -75,13 +80,13 @@ Item {
             document.setUiState(stateKey, JSON.stringify(view.position()));
     }
     onVisibleChanged: {
-        if (visible) focusEditor();
+        if (visible && host.workspace.activeIndex === index) focusEditor();
         else savePosition();
     }
     Component.onCompleted: {
         // Compile separately so a missing optional import doesn't issue a Loader warning.
         component = Qt.createComponent(Qt.resolvedUrl(pdf ? "PdfReference.qml" : "ImageReference.qml"));
-        if (visible) focusEditor();
+        if (visible && host.workspace.activeIndex === index) focusEditor();
     }
     Loader {
         id: loader

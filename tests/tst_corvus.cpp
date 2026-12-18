@@ -341,7 +341,7 @@ private slots:
         QVERIFY(!notes.pane()->property("canQuote").toBool());
         QVERIFY(QMetaObject::invokeMethod(notes.pane(), "quoteSelection",
             Q_ARG(QVariant, QString("  Wild  flo-\r\n wers\n in bloom.  ")), Q_ARG(QVariant, 2)));
-        QCOMPARE(editor->property("text").toString(), QString::fromUtf8(source.left(5))
+        QCOMPARE(editor->property("text").toString(), "---\nsource: \"[[Paper.pdf]]\"\n---\n" + QString::fromUtf8(source.left(5))
             + "\n\n> Wild flowers in bloom.\n> — [[Paper.pdf#page=2]]\n\n" + QString::fromUtf8(source.mid(5)));
         QCOMPARE(notes.currentPath(), path);
         QVERIFY(notes.pane()->hasActiveFocus());
@@ -390,6 +390,55 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void opensNoteSources() {
+        QTemporaryDir dir;
+        const auto note = dir.filePath("Field.md");
+        const auto image = dir.filePath("Map.png");
+        QImage picture(64, 64, QImage::Format_RGB32);
+        picture.fill(Qt::green);
+        QVERIFY(picture.save(image));
+        QVERIFY(picture.save(dir.filePath("Other.png")));
+        const QByteArray header = "---\nsource:\n  - Map.png\n  - \"" + QUrl::fromLocalFile(dir.filePath("Other.png")).toEncoded() + "\"\n---\n";
+        writeFile(note, header + "Field");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(note);
+        QVERIFY(editor);
+        auto *pill = findInWindow<QQuickItem *>(notes.pane(), "openSource");
+        QVERIFY(pill && pill->isVisible());
+        QCOMPARE(pill->property("text").toString(), "Open source · Map.png");
+        pill->parentItem()->ensurePolished();
+        clickItem(notes.window, pill);
+        QTRY_COMPARE(notes.currentPath(), image);
+        QTRY_VERIFY(notes.pane()->property("ready").toBool());
+        QTest::keyClick(notes.window, Qt::Key_Q, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(editor->property("text").toString().contains("![[Map.png]]"));
+        QVERIFY(editor->property("text").toString().startsWith(QString::fromUtf8(header)));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void autoOpensSourceWithoutTakingFocus() {
+        QTemporaryDir dir;
+        const auto note = dir.filePath("Field.md");
+        QImage picture(64, 64, QImage::Format_RGB32);
+        picture.fill(Qt::green);
+        QVERIFY(picture.save(dir.filePath("Map.png")));
+        writeFile(note, "---\nsource: \"[[Map.png]]\"\n---\nField");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *settings = notes.window->property("settings").value<QObject *>();
+        QVERIFY(settings && settings->setProperty("autoOpenSource", true));
+        auto *editor = notes.open(note);
+        QVERIFY(editor);
+        QTRY_COMPARE(workspaceOf(notes)->panes().size(), 2);
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.window, "imageReference"));
+        QCOMPARE(notes.currentPath(), note);
+        QVERIFY(editor->hasActiveFocus());
+        QTest::keyClick(notes.window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(notes.pane()->property("searchOpen").toBool());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void quotesImageReference() {
         QTemporaryDir dir;
         const auto note = dir.filePath("Field.md");
@@ -406,7 +455,7 @@ private slots:
         workspaceOf(notes)->openReference(QUrl::fromLocalFile(image));
         QTRY_VERIFY(notes.pane()->property("ready").toBool());
         QTest::keyClick(notes.window, Qt::Key_Q, Qt::ControlModifier | Qt::ShiftModifier);
-        QTRY_COMPARE(editor->property("text").toString(), "Field\n\n![[Map.png]]\nMap.png");
+        QTRY_COMPARE(editor->property("text").toString(), "---\nsource: \"[[Map.png]]\"\n---\nField\n\n![[Map.png]]\nMap.png");
         QCOMPARE(notes.currentPath(), image);
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
