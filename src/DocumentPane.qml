@@ -49,6 +49,7 @@ Item {
     property bool chromeHidden: false
     // Typewriter scrolling keeps the caret's line at the middle of the view.
     property bool typewriter: false
+    readonly property bool editKeysEnabled: visible && hostWindow.activePane === win && !editor.readOnly
     signal closeReady()
     // A deferred focus request can steal the next shortcut from the sidebar.
     onVisibleChanged: if (visible) focusEditor()
@@ -259,28 +260,28 @@ Item {
 
 
     Shortcut {
-        enabled: win.visible && !editor.readOnly
+        enabled: win.editKeysEnabled
         sequence: "Ctrl+B"
         context: Qt.WindowShortcut
         onActivated: editor.wrapSelection("**")
     }
 
     Shortcut {
-        enabled: win.visible && !editor.readOnly
+        enabled: win.editKeysEnabled
         sequence: "Ctrl+I"
         context: Qt.WindowShortcut
         onActivated: editor.wrapSelection("*")
     }
 
     Shortcut {
-        enabled: win.visible && !editor.readOnly
+        enabled: win.editKeysEnabled
         sequence: "Ctrl+Shift+X"
         context: Qt.WindowShortcut
         onActivated: editor.wrapSelection("~~")
     }
 
     Shortcut {
-        enabled: win.visible && !editor.readOnly
+        enabled: win.editKeysEnabled
         sequence: "Ctrl+K"
         context: Qt.WindowShortcut
         onActivated: editor.insertLink()
@@ -297,14 +298,14 @@ Item {
 
 
     Shortcut {
-        enabled: win.visible && !editor.readOnly
+        enabled: win.editKeysEnabled
         sequence: "Ctrl+Z"
         context: Qt.WindowShortcut
         onActivated: win.undoEdit()
     }
 
     Shortcut {
-        enabled: win.visible && !editor.readOnly
+        enabled: win.editKeysEnabled
         sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]
         context: Qt.WindowShortcut
         onActivated: win.redoEdit()

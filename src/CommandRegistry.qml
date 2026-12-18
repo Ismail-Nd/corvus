@@ -114,6 +114,7 @@ Item {
           enabled: hasPane && host.viewMode === "live", run: function() { registry.host.activePane.editProperty(null, ""); } },
         { id: "save", group: "note", icon: "save", title: qsTr("Save"), keys: ["Ctrl+S"], owner: "pane" },
         { id: "save-as", group: "note", icon: "save", title: qsTr("Save as…"), keys: ["Ctrl+Shift+S"], owner: "pane" },
+        { id: "reference", group: "navigation", icon: "panel-right", title: qsTr("Open reference beside…"), keys: [], owner: "registry" },
         { id: "open", group: "note", icon: "folder-open", title: qsTr("Open file…"), keys: ["Ctrl+Alt+O"], owner: "registry" },
         { id: "rename", group: "note", icon: "edit", title: qsTr("Rename note…"), keys: ["F2"], owner: "main", enabled: hasNote },
         { id: "bookmarks", group: "view", icon: "star", title: qsTr("Show bookmarks"), keys: [], owner: "registry", enabled: hasFolder },
@@ -194,7 +195,7 @@ Item {
         { id: "insert-image", group: "insert", icon: "image", title: qsTr("Image"), keys: [], owner: "registry", insert: true },
         { id: "insert-template", group: "insert", icon: "file", title: qsTr("Insert template"), keys: [], owner: "registry", insert: true, enabled: hasFolder },
         { id: "extract-selection", group: "note", icon: "file-plus", title: qsTr("Extract selection to new note"), keys: [], owner: "registry",
-          enabled: hasNote && hasPane && host.viewMode !== "read" && !!host.activePane.textEdit.selectedText,
+          enabled: hasNote && hasPane && host.viewMode !== "read" && !!host.activePane.textEdit && !!host.activePane.textEdit.selectedText,
           run: function() { registry.host.composer.extractSelection(); } },
         { id: "merge-note", group: "note", icon: "link", title: qsTr("Merge note into…"), keys: [], owner: "registry",
           enabled: hasNote && library.noteCount > 1, run: function() { registry.host.composer.mergeNote(); } },
@@ -218,12 +219,14 @@ Item {
         const overrides = keyOverrides;
         return definitions.map(function(d) {
             const keys = overrides[d.id] !== undefined ? overrides[d.id] : d.keys;
+            const noteOnly = d.group === "note" || d.group === "insert" ||
+                ["find", "replace", "heading", "note-history", "read", "toggle-source", "word-stats", "shortcuts"].includes(d.id);
             const insertOk = d.insert !== true || !registry.hasHost || (registry.hasPane && registry.host.viewMode !== "read");
             return {
                 id: d.id, title: d.title, icon: d.icon, group: d.group,
                 groupTitle: registry.groupTitles[d.group],
                 keys: keys, shortcut: keys.length > 0 ? keys[0] : "",
-                enabled: d.enabled !== false && insertOk,
+                enabled: d.enabled !== false && insertOk && !(noteOnly && registry.hasHost && registry.host.referenceActive),
                 palette: d.palette !== false,
                 insert: d.insert === true
             };

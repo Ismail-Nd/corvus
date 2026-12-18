@@ -707,7 +707,7 @@ Rectangle {
                         expandable: modelData.directory
                         expanded: modelData.expanded === true
                         detail: modelData.directory && sidebar.counts[modelData.path] !== undefined ? sidebar.counts[modelData.path] : ""
-                        iconName: modelData.directory ? "folder" : "file"
+                        iconName: modelData.directory ? "folder" : modelData.reference || "file"
                         current: !modelData.directory && modelData.url.toString() === sidebar.currentUrl
                         holdsCurrent: expandable && !expanded && sidebar.currentUrl.startsWith(modelData.url.toString() + "/")
                         keySelected: scroller.activeFocus && sidebar.cursor === index
@@ -744,7 +744,7 @@ Rectangle {
                             dragGhost.label = label;
                         }
                         onContextRequested: function(px, py) { sidebar.context(modelData, fileRow, px, py); }
-                        PreviewHover { id: hoverNote; path: fileRow.expandable ? "" : fileRow.modelData.path }
+                        PreviewHover { id: hoverNote; path: fileRow.expandable || fileRow.modelData.reference ? "" : fileRow.modelData.path }
                         ToolTip.visible: hovered && !dragHandler.active && !renaming && !(hoverNote.preview && hoverNote.preview.visible)
                         ToolTip.delay: 700
                         ToolTip.text: modelData.directory ? qsTr("Drop a note here to move it into this folder") : modelData.path
@@ -997,9 +997,10 @@ Rectangle {
         }
         IslandMenuItem {
             iconName: fileMenu.folder ? "file-plus" : "plus"
-            text: fileMenu.folder ? qsTr("New note") : qsTr("Open in new tab")
+            text: fileMenu.folder ? qsTr("New note") : fileMenu.entry.reference ? qsTr("Open beside") : qsTr("Open in new tab")
             onTriggered: {
                 if (fileMenu.folder) fileMenu.ask("note");
+                else if (fileMenu.entry.reference) sidebar.workspace.openReference(fileMenu.entry.url);
                 else sidebar.workspace.newTab(fileMenu.entry.url);
             }
         }

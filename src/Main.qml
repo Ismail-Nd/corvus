@@ -35,6 +35,7 @@ ApplicationWindow {
     }
     readonly property alias paneContainer: documents
     readonly property var activePane: documents.count > 0 ? documents.itemAt(workspace.activeIndex) : null
+    readonly property bool referenceActive: !!(activePane && activePane.referenceKind)
     readonly property color pageColor: theme.background
     readonly property color textColor: theme.foreground
     readonly property color accentColor: theme.accent
@@ -204,7 +205,7 @@ ApplicationWindow {
     function bufferFor(url) {
         for (let i = 0; i < documents.count; ++i) {
             const pane = documents.itemAt(i)
-            if (pane && pane.backend.fileUrl.toString() === url.toString())
+            if (pane && pane.textEdit && pane.backend.fileUrl.toString() === url.toString())
                 return pane.textEdit.text
         }
         return null
@@ -227,6 +228,7 @@ ApplicationWindow {
         function onFileUrlChanged() { Qt.callLater(window.applyPendingJump); }
     }
     onActivePaneChanged: Qt.callLater(applyPendingJump)
+    onReferenceActiveChanged: if (activePane) activePane.focusEditor()
 
     readonly property alias pagePreview: preview
     HoverPreview { id: preview; host: window; ui: theme }
@@ -272,6 +274,7 @@ ApplicationWindow {
         case "daily-settings": settingsSheet.show("daily"); break;
         case "calendar": sidebar.openCalendar(); break;
         case "daily": if (library) library.openDailyNote(); break;
+        case "reference": referenceDialog.open(); break;
         case "open": current.openDialog(); break;
         case "save": current.save(); break;
         case "save-as": current.saveAsDialog(); break;
@@ -313,9 +316,9 @@ ApplicationWindow {
         case "font": settingsSheet.show("editor"); break;
         case "settings": settingsSheet.show(); break;
         case "appearance": settingsSheet.show("appearance"); break;
-        case "bigger": if (graphActive) activePane.zoomGraph(1.25); else current.increaseTextSize(); break;
-        case "smaller": if (graphActive) activePane.zoomGraph(0.8); else current.decreaseTextSize(); break;
-        case "reset-size": if (graphActive) activePane.zoomGraph(0); else current.resetTextSize(); break;
+        case "bigger": if (referenceActive) activePane.zoom(id); else if (graphActive) activePane.zoomGraph(1.25); else current.increaseTextSize(); break;
+        case "smaller": if (referenceActive) activePane.zoom(id); else if (graphActive) activePane.zoomGraph(0.8); else current.decreaseTextSize(); break;
+        case "reset-size": if (referenceActive) activePane.zoom(id); else if (graphActive) activePane.zoomGraph(0); else current.resetTextSize(); break;
         case "new-window": backend.newWindow(); break;
         case "shortcuts": if (activePane) activePane.showShortcuts(); break;
         case "quit": window.close(); break;
@@ -333,6 +336,8 @@ ApplicationWindow {
     onClosing: function(event) {
         if (closeConfirmed) return;
         event.accepted = false;
+        documents.saveReferences();
+        workspace.saveSession();
         closingAll = true;
         closeNext();
     }
@@ -349,6 +354,12 @@ ApplicationWindow {
         onActivated: window.focusMode = false
     }
 
+    Dialogs.FileDialog {
+        id: referenceDialog
+        title: qsTr("Open reference beside…")
+        nameFilters: [qsTr("PDFs and images (*.pdf *.png *.jpg *.jpeg *.webp *.gif *.svg)")]
+        onAccepted: workspace.openReference(selectedFile)
+    }
     Dialogs.FolderDialog {
         id: folderDialog
         title: qsTr("Choose your notes folder")
@@ -701,11 +712,18 @@ ApplicationWindow {
         }
     }
     Component.onCompleted: {
+        workspace.initializeWindow(window);
         const geometry = backend.windowGeometry();
         if (geometry.x >= 0) x = geometry.x;
         if (geometry.y >= 0) y = geometry.y;
         width = geometry.width; height = geometry.height;
         if (geometry.maximized) showMaximized();
     }
-    Component.onDestruction: backend.saveWindowGeometry(x, y, width, height, visibility === Window.Maximized)
+    Component.onDestruction: {
+        if (!closingAll && !closeConfirmed) {
+            documents.saveReferences();
+            workspace.saveSession();
+        }
+        backend.saveWindowGeometry(x, y, width, height, visibility === Window.Maximized);
+    }
 }

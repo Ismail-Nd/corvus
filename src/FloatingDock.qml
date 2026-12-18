@@ -33,7 +33,7 @@ Item {
     onOpenNoteMenu: host.showNoteMenu(noteMenuButton)
 
     implicitHeight: ui.dockHeight
-    visible: !host.chromeHidden && !(host.graphDocument && current === host.graphDocument)
+    visible: !(pane && pane.referenceKind) && !host.chromeHidden && !(host.graphDocument && current === host.graphDocument)
     enabled: visible && opacity > 0
     opacity: host.chromeOpacity * wakefulness
     property real wakefulness: typing.running && !saveFailed ? 0 : 1

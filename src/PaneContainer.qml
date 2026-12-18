@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQml.Models
 
 // Keep the editor repeater independent of the split tree. Moving a tab or
 // collapsing a pane only changes its bounds, never its document or undo stack.
@@ -12,6 +13,12 @@ Item {
     readonly property int count: editors.count
     readonly property int header: host.chromeHidden ? 0 : ui.documentHeaderHeight
     function itemAt(index) { return editors.itemAt(index); }
+    function saveReferences() {
+        for (let i = 0; i < editors.count; ++i) {
+            const pane = itemAt(i);
+            if (pane && pane.referenceKind) pane.savePosition();
+        }
+    }
 
     readonly property var geometry: {
         const leaves = [], gaps = [], gap = ui.islandGap;
@@ -85,28 +92,47 @@ Item {
         id: editors
         objectName: "documents"
         model: root.workspace
-        delegate: DocumentPane {
-            required property var document
-            required property int index
-            required property int paneId
-            readonly property rect box: root.bounds(paneId)
-            x: box.x + 1
-            y: box.y + root.header + 1
-            width: Math.max(0, box.width - 2)
-            height: Math.max(0, box.height - root.header - (root.host.chromeHidden ? 1 : ui.islandRadius))
-            clip: true
-            backend: document
-            hostWindow: root.host
-            workspace: root.workspace
-            ui: root.ui
-            tabIndex: index
-            chromeHidden: root.host.focusMode
-            typewriter: root.host.typewriterMode || root.host.focusMode
-            visible: !!root.panes[paneId] && root.panes[paneId].active === index
-            onCloseReady: root.host.finishTabClose(index)
-            TapHandler {
-                acceptedButtons: Qt.AllButtons
-                onPressedChanged: if (pressed) root.workspace.focusPane(parent.paneId)
+        delegate: DelegateChooser {
+            role: "referenceKind"
+            DelegateChoice {
+                roleValue: ""
+                delegate: DocumentPane {
+                    required property var document
+                    required property int index
+                    required property int paneId
+                    readonly property rect box: root.bounds(paneId)
+                    x: box.x + 1
+                    y: box.y + root.header + 1
+                    width: Math.max(0, box.width - 2)
+                    height: Math.max(0, box.height - root.header - (root.host.chromeHidden ? 1 : ui.islandRadius))
+                    clip: true
+                    backend: document
+                    hostWindow: root.host
+                    workspace: root.workspace
+                    ui: root.ui
+                    tabIndex: index
+                    chromeHidden: root.host.focusMode
+                    typewriter: root.host.typewriterMode || root.host.focusMode
+                    visible: !!root.panes[paneId] && root.panes[paneId].active === index
+                    onCloseReady: root.host.finishTabClose(index)
+                    TapHandler {
+                        acceptedButtons: Qt.AllButtons
+                        onPressedChanged: if (pressed) root.workspace.focusPane(parent.paneId)
+                    }
+                }
+            }
+            DelegateChoice {
+                delegate: ReferencePane {
+                    required property int paneId
+                    readonly property rect box: root.bounds(paneId)
+                    x: box.x + 1
+                    y: box.y + root.header + 1
+                    width: Math.max(0, box.width - 2)
+                    height: Math.max(0, box.height - root.header - ui.islandRadius)
+                    ui: root.ui
+                    host: root.host
+                    visible: !!root.panes[paneId] && root.panes[paneId].active === index
+                }
             }
         }
     }

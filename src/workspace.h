@@ -58,7 +58,7 @@ class Workspace : public QAbstractListModel {
     Q_INVOKABLE static QString referenceKind(const QUrl &url);
     Q_INVOKABLE void openReference(const QUrl &url);
     Q_INVOKABLE void saveSession() const;
-    Q_INVOKABLE void restoreSession();
+    Q_INVOKABLE void initializeWindow(QWindow *window);
     Q_INVOKABLE void openFile(const QUrl &url);
     Q_INVOKABLE void documentReady(int index);
     Q_INVOKABLE void removeTab(int index);
@@ -103,6 +103,7 @@ class Workspace : public QAbstractListModel {
     void statusChanged();
 
   private:
+    bool eventFilter(QObject *watched, QEvent *event) override;
     QJsonObject layoutState() const;
     QVariantMap applyLayout(const QJsonObject &layout);
     void append(Backend *document, const QUrl &url = {}, int pane = 0);

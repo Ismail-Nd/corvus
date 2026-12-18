@@ -114,6 +114,7 @@ Rectangle {
                         objectName: "tab" + index
                         required property int index
                         required property var document
+                        required property string referenceKind
                         required property string tabTitle
                         required property bool dirty
                         required property int paneId
@@ -159,7 +160,7 @@ Rectangle {
                             onClicked: function(event) {
                                 if (event.button === Qt.RightButton) contextMenu.popup();
                                 else if (event.button === Qt.MiddleButton) { if (!tab.pinned) strip.closeTab(tab.index); }
-                                else strip.workspace.activeIndex = tab.index;
+                                else { strip.workspace.activeIndex = tab.index; strip.host.focusEditor(); }
                             }
                         }
                         Rectangle {
@@ -212,8 +213,8 @@ Rectangle {
                             anchors.rightMargin: strip.ui.gap4
                             spacing: strip.ui.gap4
                             OutlineIcon {
-                                visible: tab.pinned || tab.document === strip.host.graphDocument
-                                name: tab.pinned ? "pin" : "link"
+                                visible: !!tab.referenceKind || tab.pinned || tab.document === strip.host.graphDocument
+                                name: tab.referenceKind || (tab.pinned ? "pin" : "link")
                                 color: strip.ui.muted
                                 Layout.preferredWidth: strip.ui.iconSize
                                 Layout.preferredHeight: strip.ui.iconSize
