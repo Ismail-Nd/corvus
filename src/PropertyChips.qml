@@ -1,0 +1,142 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+
+Flow {
+    id: chips
+    objectName: "propertyChips"
+    required property var ui
+    required property var pane
+    spacing: ui.gap6
+    readonly property bool editable: pane.viewMode !== "read"
+    readonly property int chipHeight: ui.s(22)
+
+    function anchorFor(key) {
+        const i = pane.propertyRows.findIndex(row => row.key === key);
+        return i < 0 ? addChip : properties.itemAt(i) || addChip;
+    }
+
+    function display(row) {
+        const language = translator.language;
+        if (row.type === "checkbox") return row.value === true || row.text === "true" ? "✓" : "–";
+        if (row.type === "date" || row.type === "datetime") {
+            // Parse a date without a timezone as local midnight, even west of UTC.
+            const date = new Date(row.text.length === 10 ? row.text + "T00:00:00" : row.text);
+            if (!isNaN(date.getTime()))
+                return row.type === "date" ? date.toLocaleDateString(Qt.locale(), Locale.ShortFormat)
+                                           : date.toLocaleString(Qt.locale(), Locale.ShortFormat);
+        }
+        if (row.type === "number" && typeof row.value === "number" && Number.isInteger(row.value))
+            return row.value.toLocaleString(Qt.locale(), "f", 0);
+        return row.text;
+    }
+
+    component Chip: AbstractButton {
+        id: chip
+        property bool ghost: false
+        height: chips.chipHeight
+        width: Math.min(chips.width, implicitContentWidth + chips.ui.gap16)
+        padding: 0
+        leftPadding: chips.ui.gap8
+        rightPadding: chips.ui.gap8
+        enabled: chips.editable
+        focusPolicy: Qt.StrongFocus
+        Keys.onReturnPressed: click()
+        Keys.onEnterPressed: click()
+        background: Rectangle {
+            radius: chips.ui.radiusSmall
+            color: chip.down ? chips.ui.pressed : chip.hovered ? chips.ui.hoverStrong
+                   : chip.ghost ? "transparent" : chips.ui.chip
+            border.color: chip.visualFocus ? chips.ui.accent : chip.ghost ? "transparent" : chips.ui.ink(0.08)
+        }
+    }
+
+    Repeater {
+        id: properties
+        model: chips.pane.propertyRows
+        delegate: Chip {
+            id: item
+            required property var modelData
+            readonly property string valueText: chips.display(modelData)
+            readonly property bool tags: modelData.type === "tags" && modelData.text !== ""
+            objectName: "propertyChip-" + modelData.key
+            text: modelData.key + " " + valueText
+            onClicked: chips.pane.editProperty(item, modelData.key)
+            ToolTip.visible: hovered && (keyLabel.truncated || valueLabel.truncated || tagRow.implicitWidth > tagRow.width)
+            ToolTip.text: text
+            contentItem: Row {
+                spacing: chips.ui.gap6
+                Text {
+                    id: keyLabel
+                    width: Math.min(implicitWidth, Math.max(0, (chips.width - chips.ui.gap16) * 0.45))
+                    height: item.height
+                    verticalAlignment: Text.AlignVCenter
+                    text: item.modelData.key
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.family: chips.ui.uiFont
+                    font.pixelSize: chips.ui.caption
+                    color: chips.ui.muted
+                }
+                Text {
+                    id: valueLabel
+                    visible: !item.tags
+                    width: Math.min(implicitWidth, Math.max(0, chips.width - keyLabel.width - chips.ui.gap16 - chips.ui.gap6))
+                    height: item.height
+                    verticalAlignment: Text.AlignVCenter
+                    text: item.valueText || "–"
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.family: chips.ui.uiFont
+                    font.pixelSize: chips.ui.small
+                    color: chips.ui.text
+                }
+                Row {
+                    id: tagRow
+                    visible: item.tags
+                    width: Math.min(implicitWidth, Math.max(0, chips.width - keyLabel.width - chips.ui.gap16 - chips.ui.gap6))
+                    height: item.height
+                    spacing: chips.ui.gap4
+                    clip: true
+                    Repeater {
+                        model: item.tags ? (typeof item.modelData.value === "string" ? [item.modelData.value] : item.modelData.value) : []
+                        delegate: Rectangle {
+                            required property string modelData
+                            y: Math.round((item.height - height) / 2)
+                            height: item.height - chips.ui.gap4
+                            width: tagLabel.implicitWidth + chips.ui.gap8
+                            color: chips.ui.rest
+                            radius: chips.ui.radiusSmall
+                            Text {
+                                id: tagLabel
+                                anchors.centerIn: parent
+                                text: "#" + parent.modelData.replace(/^#/, "")
+                                textFormat: Text.PlainText
+                                font.family: chips.ui.uiFont
+                                font.pixelSize: chips.ui.small
+                                color: chips.ui.text
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Chip {
+        id: addChip
+        visible: chips.editable
+        objectName: "addProperty"
+        ghost: true
+        text: qsTr("+ Property")
+        onClicked: chips.pane.editProperty(addChip, "")
+        contentItem: Text {
+            text: addChip.text
+            color: addChip.hovered ? chips.ui.text : chips.ui.muted
+            font.family: chips.ui.uiFont
+            font.pixelSize: chips.ui.small
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+    }
+}

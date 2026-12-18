@@ -1,0 +1,150 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="UiTokens.qml">UiTokens.qml</file>
+        <file>GraphView.qml</file>
+        <file>SidebarArt.qml</file>
+        <file>FormulaView.qml</file>
+        <file>themes/ink.json</file>
+        <file>themes/paper.json</file>
+        <file>themes/dusk.json</file>
+        <file>themes/moss.json</file>
+        <file>themes/ember.json</file>
+        <file>themes/glacier.json</file>
+        <file>themes/graphite.json</file>
+        <file alias="SidebarRow.qml">SidebarRow.qml</file>
+        <file alias="SectionHeading.qml">SectionHeading.qml</file>
+        <file alias="SidebarTabs.qml">SidebarTabs.qml</file>
+        <file alias="icons/star.svg">icons/star.svg</file>
+        <file alias="icons/settings.svg">icons/settings.svg</file>
+        <file alias="icons/sort.svg">icons/sort.svg</file>
+        <file>BookmarksView.qml</file>
+        <file>CalendarPopover.qml</file>
+        <file alias="NotesSidebar.qml">NotesSidebar.qml</file>
+        <file alias="SearchView.qml">SearchView.qml</file>
+        <file alias="TabStrip.qml">TabStrip.qml</file>
+        <file>PaneContainer.qml</file>
+        <file>SnapshotSheet.qml</file>
+        <file>Island.qml</file>
+        <file>IslandMenu.qml</file>
+        <file>IslandMenuItem.qml</file>
+        <file>IslandMenuSeparator.qml</file>
+        <file>NoteListColumn.qml</file>
+        <file>FloatingDock.qml</file>
+        <file>Toast.qml</file>
+        <file>StatsPopover.qml</file>
+        <file>FocusOverlay.qml</file>
+        <file>CommandRegistry.qml</file>
+        <file>icons/chevron-left.svg</file>
+        <file>icons/more.svg</file>
+        <file>icons/corvus-mark.svg</file>
+        <file alias="RightPanel.qml">RightPanel.qml</file>
+        <file alias="LinkCard.qml">LinkCard.qml</file>
+        <file alias="CommandPalette.qml">CommandPalette.qml</file>
+        <file alias="NoteDialog.qml">NoteDialog.qml</file>
+        <file alias="ConfirmDialog.qml">ConfirmDialog.qml</file>
+        <file alias="DialogButton.qml">DialogButton.qml</file>
+        <file alias="OutlineIcon.qml">OutlineIcon.qml</file>
+        <file alias="OutlineIconButton.qml">OutlineIconButton.qml</file>
+        <file>PillCard.qml</file>
+        <file>ConnectionsStrip.qml</file>
+        <file>NoteCover.qml</file>
+        <file>CoverPicker.qml</file>
+        <file>PropertyChips.qml</file>
+        <file>PropertyEditor.qml</file>
+        <file>ReadView.qml</file>
+        <file>HoverPreview.qml</file>
+        <file>Lightbox.qml</file>
+        <file>TablePill.qml</file>
+        <file alias="DocumentPane.qml">DocumentPane.qml</file>
+        <file alias="ShortcutsDialog.qml">ShortcutsDialog.qml</file>
+        <file alias="SearchIconButton.qml">SearchIconButton.qml</file>
+        <file alias="FooterIconButton.qml">FooterIconButton.qml</file>
+        <file alias="SquareDialogButton.qml">SquareDialogButton.qml</file>
+        <file alias="UnsavedChangesDialog.qml">UnsavedChangesDialog.qml</file>
+        <file alias="ExternalChangeDialog.qml">ExternalChangeDialog.qml</file>
+        <file alias="FontPicker.qml">FontPicker.qml</file>
+        <file>EmbedView.qml</file>
+        <file>ComposerDialog.qml</file>
+        <file>SettingsSheet.qml</file>
+        <file>SettingsStore.qml</file>
+        <file>SettingsRow.qml</file>
+        <file>SettingsSwitch.qml</file>
+        <file>SettingsSegmented.qml</file>
+        <file>SettingsField.qml</file>
+        <file alias="EditorPopover.qml">EditorPopover.qml</file>
+        <file alias="SelectionToolbar.qml">SelectionToolbar.qml</file>
+        <file alias="icons/callout-info.svg">icons/callout-info.svg</file>
+        <file alias="icons/callout-check.svg">icons/callout-check.svg</file>
+        <file alias="icons/callout-alert.svg">icons/callout-alert.svg</file>
+        <file alias="icons/callout-fail.svg">icons/callout-fail.svg</file>
+        <file alias="icons/callout-zap.svg">icons/callout-zap.svg</file>
+        <file alias="icons/callout-flame.svg">icons/callout-flame.svg</file>
+        <file alias="icons/callout-bug.svg">icons/callout-bug.svg</file>
+        <file alias="icons/callout-clipboard.svg">icons/callout-clipboard.svg</file>
+        <file alias="icons/help.svg">icons/help.svg</file>
+        <file alias="EditorMutations.js">EditorMutations.js</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/da.json">i18n/da.json</file>
+        <file alias="icons/bold.svg">icons/bold.svg</file>
+        <file alias="icons/calendar.svg">icons/calendar.svg</file>
+        <file alias="icons/chevron-down.svg">icons/chevron-down.svg</file>
+        <file alias="icons/chevron-right.svg">icons/chevron-right.svg</file>
+        <file alias="icons/chevron-up.svg">icons/chevron-up.svg</file>
+        <file alias="icons/clock.svg">icons/clock.svg</file>
+        <file alias="icons/close.svg">icons/close.svg</file>
+        <file alias="icons/code.svg">icons/code.svg</file>
+        <file alias="icons/command.svg">icons/command.svg</file>
+        <file alias="icons/copy.svg">icons/copy.svg</file>
+        <file alias="icons/edit.svg">icons/edit.svg</file>
+        <file alias="icons/export.svg">icons/export.svg</file>
+        <file alias="icons/file-plus.svg">icons/file-plus.svg</file>
+        <file alias="icons/file.svg">icons/file.svg</file>
+        <file alias="icons/focus.svg">icons/focus.svg</file>
+        <file alias="icons/folder-open.svg">icons/folder-open.svg</file>
+        <file alias="icons/folder-plus.svg">icons/folder-plus.svg</file>
+        <file alias="icons/folder.svg">icons/folder.svg</file>
+        <file alias="icons/font.svg">icons/font.svg</file>
+        <file alias="icons/fullscreen.svg">icons/fullscreen.svg</file>
+        <file alias="icons/hash.svg">icons/hash.svg</file>
+        <file alias="icons/heading1.svg">icons/heading1.svg</file>
+        <file alias="icons/heading2.svg">icons/heading2.svg</file>
+        <file alias="icons/italic.svg">icons/italic.svg</file>
+        <file alias="icons/divider.svg">icons/divider.svg</file>
+        <file alias="icons/heading3.svg">icons/heading3.svg</file>
+        <file alias="icons/image.svg">icons/image.svg</file>
+        <file alias="icons/list-numbered.svg">icons/list-numbered.svg</file>
+        <file alias="icons/quote.svg">icons/quote.svg</file>
+        <file alias="icons/table.svg">icons/table.svg</file>
+        <file alias="icons/keyboard.svg">icons/keyboard.svg</file>
+        <file alias="icons/link.svg">icons/link.svg</file>
+        <file alias="icons/list.svg">icons/list.svg</file>
+        <file alias="icons/panel-right.svg">icons/panel-right.svg</file>
+        <file alias="icons/pin.svg">icons/pin.svg</file>
+        <file alias="icons/plus.svg">icons/plus.svg</file>
+        <file alias="icons/print.svg">icons/print.svg</file>
+        <file alias="icons/quit.svg">icons/quit.svg</file>
+        <file alias="icons/replace.svg">icons/replace.svg</file>
+        <file alias="icons/save.svg">icons/save.svg</file>
+        <file alias="icons/search.svg">icons/search.svg</file>
+        <file alias="icons/sidebar.svg">icons/sidebar.svg</file>
+        <file alias="icons/task.svg">icons/task.svg</file>
+        <file alias="icons/text-size.svg">icons/text-size.svg</file>
+        <file alias="icons/trash.svg">icons/trash.svg</file>
+        <file alias="icons/typewriter.svg">icons/typewriter.svg</file>
+        <file alias="icons/window.svg">icons/window.svg</file>
+        <file alias="icons/zoom-in.svg">icons/zoom-in.svg</file>
+        <file alias="icons/zoom-out.svg">icons/zoom-out.svg</file>
+        <file alias="icons/tag.svg">icons/tag.svg</file>
+        <file alias="icons/tab-next.svg">icons/tab-next.svg</file>
+        <file alias="icons/tab-previous.svg">icons/tab-previous.svg</file>
+        <file alias="icons/strikethrough.svg">icons/strikethrough.svg</file>
+        <file alias="icons/undo.svg">icons/undo.svg</file>
+        <file alias="icons/redo.svg">icons/redo.svg</file>
+        <file alias="icons/outline.svg">icons/outline.svg</file>
+        <file alias="fonts/IBMPlexMono-Regular.ttf">../fonts/IBMPlexMono-Regular.ttf</file>
+        <file alias="fonts/IBMPlexMono-Italic.ttf">../fonts/IBMPlexMono-Italic.ttf</file>
+        <file alias="fonts/IBMPlexMono-Bold.ttf">../fonts/IBMPlexMono-Bold.ttf</file>
+        <file alias="fonts/IBMPlexMono-BoldItalic.ttf">../fonts/IBMPlexMono-BoldItalic.ttf</file>
+    </qresource>
+</RCC>

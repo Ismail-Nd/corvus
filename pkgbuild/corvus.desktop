@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Corvus
+GenericName=Markdown Notes
+Comment=Markdown notes on islands
+Exec=corvus %f
+Icon=corvus
+Terminal=false
+Categories=Office;WordProcessor;TextEditor;
+MimeType=text/markdown;text/x-markdown;text/plain;
+Keywords=markdown;write;notes;text;editor;
+StartupWMClass=corvus

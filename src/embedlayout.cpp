@@ -1,0 +1,161 @@
+#include "embedlayout.h"
+#include "noteslibrary.h"
+#include <QAbstractTextDocumentLayout>
+#include <QQuickTextDocument>
+#include <QTextLayout>
+#include <QFontMetricsF>
+#include <QFileInfo>
+#include <QRegularExpression>
+
+QVariantMap EmbedLayout::scan(const QString &source, bool reading) const {
+    QVariantList cards;
+    QString masked = source;
+    if (source.contains("![[")) {
+        const auto meta = MarkdownMetadata::parse(source);
+        static const QRegularExpression picture("\\.(png|jpe?g|webp|gif|bmp|svg|avif)$", QRegularExpression::CaseInsensitiveOption);
+        for (const auto &link : meta.links) {
+            if (!link.embed || link.target.contains(picture)) continue;
+            const int start = link.start ? source.lastIndexOf('\n', link.start - 1) + 1 : 0;
+            const int stop = link.start + link.length;
+            int end = source.indexOf('\n', stop);
+            if (end < 0) end = source.size();
+            // An overlay can replace only a complete line. Keep inline links,
+            // fenced examples, and image attachments in the normal renderer.
+            if (!source.mid(start, link.start - start).trimmed().isEmpty()
+                    || !source.mid(stop, end - stop).trimmed().isEmpty()) continue;
+            const QString marker = u'\ue110' + QString::number(cards.size(), 36) + u'\ue111';
+            cards << QVariantMap{{"start", start}, {"end", end}, {"target", link.target},
+                                 {"anchor", link.anchor}, {"marker", marker}};
+            // Keep all following source offsets intact (tasks, folds, jumps).
+            if (reading) masked.replace(link.start, link.length, marker.leftJustified(link.length));
+        }
+    }
+    return {{"cards", cards}, {"source", masked}};
+}
+
+QVariantMap EmbedLayout::content(QObject *library, const QUrl &origin, const QString &target,
+                                 const QString &anchor, const QVariant &buffer) const {
+    auto *notes = qobject_cast<NotesLibrary *>(library);
+    if (!notes) return {};
+    const auto &index = notes->index();
+    const auto path = index.resolve(target, origin.toLocalFile());
+    auto it = index.notes.constFind(path);
+    if (it == index.notes.cend()) return {{"title", target}, {"missing", true}};
+    const auto url = QUrl::fromLocalFile(path);
+    QVariantMap result{{"title", QFileInfo(path).completeBaseName()}, {"path", path}, {"url", url}, {"position", 0}};
+    if (url == origin && anchor.isEmpty()) {
+        result["cycle"] = true;
+        return result;
+    }
+    const auto source = buffer.isNull() ? it->text : buffer.toString();
+    const auto meta = buffer.isNull() ? it->metadata : MarkdownMetadata::parse(source);
+    QString excerpt;
+    if (anchor.isEmpty()) {
+        excerpt = source.mid(meta.body);
+        if (!meta.headings.isEmpty() && meta.headings.first().position == meta.body
+                && meta.headings.first().title == it->title)
+            excerpt = excerpt.section('\n', 1);
+    } else {
+        bool found = false;
+        if (anchor.startsWith('^')) {
+            for (const auto &block : meta.blocks) {
+                if (block.id != anchor.mid(1)) continue;
+                result["position"] = block.position;
+                excerpt = block.text;
+                found = true;
+                break;
+            }
+        } else {
+            int level = 0;
+            for (const auto &h : meta.headings) {
+                if (!found && !h.title.compare(anchor.section('#', -1), Qt::CaseInsensitive)) {
+                    result["position"] = h.position;
+                    level = h.level;
+                    excerpt = source.mid(h.position);
+                    found = true;
+                } else if (found && h.level <= level) {
+                    excerpt.truncate(h.position - result["position"].toInt());
+                    break;
+                }
+            }
+        }
+        if (!found) result["missingAnchor"] = true;
+    }
+    // Block ids (`text ^id`) are addresses, not content; the card shows text only.
+    static const QRegularExpression blockId(QStringLiteral("[ \\t]+\\^[A-Za-z0-9-]+[ \\t]*$"),
+                                            QRegularExpression::MultilineOption);
+    excerpt.remove(blockId);
+    // The nested Markdown renderer guards its own ancestor stack. Also
+    // include the containing page, which sits outside that renderer.
+    if (excerpt.contains("![[")) {
+        const auto links = MarkdownMetadata::parse(excerpt).links;
+        for (auto link = links.crbegin(); link != links.crend(); ++link)
+            if (link->embed && index.resolve(link->target, path) == origin.toLocalFile())
+                excerpt.remove(link->start, 1);
+    }
+    result["text"] = excerpt.trimmed();
+    return result;
+}
+
+namespace {
+QTextDocument *textDocument(QObject *object) {
+    auto *quick = qobject_cast<QQuickTextDocument *>(object);
+    return quick ? quick->textDocument() : nullptr;
+}
+}
+
+qreal EmbedLayout::top(QObject *document, int position) const {
+    auto *doc = textDocument(document);
+    if (!doc || position < 0 || position >= doc->characterCount()) return -1;
+    return doc->documentLayout()->blockBoundingRect(doc->findBlock(position)).top();
+}
+
+bool EmbedLayout::space(QObject *document, const QVariantList &cards) {
+    auto *doc = textDocument(document);
+    if (!doc) return false;
+    if (cards.isEmpty() && spaced.isEmpty()) return false;
+    bool changed = false;
+    if (observed != doc) {
+        observed = doc;
+        connect(doc->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
+                this, &EmbedLayout::reflow);
+    }
+    // Additional layout formats do not change text, undo history or the dirty
+    // flag. They can be discarded by a highlight pass, so restore on reflow.
+    constexpr int key = QTextFormat::UserProperty + 374;
+    QList<QTextBlock> next;
+    auto setHeight = [&](QTextBlock block, int height) {
+        if (!block.isValid() || !block.layout()) return;
+        auto *layout = block.layout();
+        auto formats = layout->formats();
+        formats.removeIf([&](const auto &range) { return range.format.hasProperty(key); });
+        if (height > 0) {
+            QTextCharFormat format;
+            format.setProperty(key, true);
+            format.setForeground(Qt::transparent);
+            format.setFontStretch(1);
+            format.setProperty(QTextFormat::FontPixelSize, 1);
+            formats.append({0, block.length() - 1, format});
+            QFont font = doc->defaultFont();
+            font.setPixelSize(100);
+            const auto size = qMax(1, qCeil(height * 100 / (1.4 * QFontMetricsF(font).height())));
+            format.setProperty(QTextFormat::FontPixelSize, size);
+            formats.append({0, 1, format});
+            next << block;
+        }
+        if (layout->formats() == formats) return;
+        changed = true;
+        layout->setFormats(formats);
+        doc->markContentsDirty(block.position(), block.length());
+    };
+    for (const auto &card : cards) {
+        const auto item = card.toMap();
+        auto block = doc->findBlock(item["start"].toInt());
+        if (!block.isValid() || !block.text().trimmed().startsWith("![[")) continue;
+        spaced.removeAll(block);
+        setHeight(block, item["height"].toInt());
+    }
+    for (auto block : std::as_const(spaced)) setHeight(block, 0);
+    spaced = next;
+    return changed;
+}

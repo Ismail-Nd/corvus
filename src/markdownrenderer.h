@@ -1,0 +1,32 @@
+#pragma once
+
+#include <QObject>
+#include <QVariantMap>
+#include <QUrl>
+
+class QImage;
+struct NoteIndex;
+
+// Shared by the reader and the page preview. Keep navigation and folding
+// outside the HTML so only links issued by the renderer can perform actions.
+class MarkdownRenderer : public QObject {
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    Q_INVOKABLE QVariantMap render(QObject *library, const QUrl &url, const QString &source,
+                                   const QVariantMap &options) const;
+    Q_INVOKABLE QVariantMap preview(QObject *library, const QString &path, int position) const;
+    Q_INVOKABLE QVariantList decorations(QObject *document) const;
+    Q_INVOKABLE int anchorPosition(QObject *document, const QString &name) const;
+
+    Q_INVOKABLE QString pasteImage(const QString &root, const QString &folder);
+    Q_INVOKABLE QString dropImage(const QString &root, const QString &folder, const QUrl &url);
+    Q_INVOKABLE QString dropData(const QString &root, const QString &folder, const QByteArray &data);
+    QVariantMap renderNote(const NoteIndex &index, const QString &path, const QString &source,
+                           const QVariantMap &options = {}) const;
+signals:
+    void attachmentError();
+
+private:
+    QString saveImage(const QString &root, const QString &folder, const QImage &image);
+};

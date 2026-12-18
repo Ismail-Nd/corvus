@@ -1,0 +1,27 @@
+<RCC><qresource prefix="/render">
+    <file>katex.min.css</file>
+    <file>katex.min.js</file>
+    <file>mermaid.min.js</file>
+    <file>fonts/KaTeX_AMS-Regular.woff2</file>
+    <file>fonts/KaTeX_Caligraphic-Bold.woff2</file>
+    <file>fonts/KaTeX_Caligraphic-Regular.woff2</file>
+    <file>fonts/KaTeX_Fraktur-Bold.woff2</file>
+    <file>fonts/KaTeX_Fraktur-Regular.woff2</file>
+    <file>fonts/KaTeX_Main-Bold.woff2</file>
+    <file>fonts/KaTeX_Main-BoldItalic.woff2</file>
+    <file>fonts/KaTeX_Main-Italic.woff2</file>
+    <file>fonts/KaTeX_Main-Regular.woff2</file>
+    <file>fonts/KaTeX_Math-BoldItalic.woff2</file>
+    <file>fonts/KaTeX_Math-Italic.woff2</file>
+    <file>fonts/KaTeX_SansSerif-Bold.woff2</file>
+    <file>fonts/KaTeX_SansSerif-Italic.woff2</file>
+    <file>fonts/KaTeX_SansSerif-Regular.woff2</file>
+    <file>fonts/KaTeX_Script-Regular.woff2</file>
+    <file>fonts/KaTeX_Size1-Regular.woff2</file>
+    <file>fonts/KaTeX_Size2-Regular.woff2</file>
+    <file>fonts/KaTeX_Size3-Regular.woff2</file>
+    <file>fonts/KaTeX_Size4-Regular.woff2</file>
+    <file>fonts/KaTeX_Typewriter-Regular.woff2</file>
+    <file>index.html</file>
+    <file>render.js</file>
+</qresource></RCC>

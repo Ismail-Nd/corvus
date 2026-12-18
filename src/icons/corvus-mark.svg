@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="90 203 367 249">
+  <title>Corvus</title>
+  <desc>A flying white crow with a fading far wing.</desc>
+  <defs>
+    <linearGradient id="wing" gradientUnits="userSpaceOnUse" x1="297" y1="207" x2="245" y2="307">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+    <path fill="url(#wing)" d="M213 323Q219 254 297 207Q291 276 264 324Z"/>
+    <path fill="#fff" d="M95 204C187 193 221 316 269 285C298 269 297 228 345 223Q374 220 395 239Q450 244 456 287Q435 269 372 270L430 288Q410 296 384 296Q353 378 260 391Q201 432 150 451Q119 445 91 409Q143 393 205 350Q148 326 124 274L158 289Q110 247 95 204Z"/>
+</svg>
