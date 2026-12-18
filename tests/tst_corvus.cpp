@@ -1163,6 +1163,22 @@ private slots:
     // is:orphan finds notes with no links in or out; is:unresolved finds notes
     // linking to a note that doesn't exist, with the link as the match. Web
     // addresses and attachments are neither.
+    // A source written as a link, a path, or with the quotes YAML needs typed
+    // into the property field too, all name the same file.
+    void resolvesNoteSourcesInEveryForm() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("Paper.pdf"), "%PDF-1.4\n");
+        const auto note = QUrl::fromLocalFile(dir.filePath("Note.md"));
+        for (const QString &value : {QStringLiteral("[[Paper.pdf]]"), QStringLiteral("\"[[Paper.pdf]]\""),
+                                     QStringLiteral("'Paper.pdf'"), QStringLiteral("Paper.pdf"),
+                                     QStringLiteral("[[Paper.pdf#page=3|the paper]]")}) {
+            const auto found = Workspace::resolveSources({value}, note, dir.path());
+            QCOMPARE(found.size(), 1);
+            QCOMPARE(found.first().toMap().value("name").toString(), QString("Paper.pdf"));
+        }
+        QVERIFY(Workspace::resolveSources({QStringLiteral("\"[[]]\"")}, note, dir.path()).isEmpty());
+    }
+
     void findsOrphansAndUnresolvedLinks() {
         QTemporaryDir dir;
         writeFile(dir.filePath("Hub.md"), "See [[Leaf]] and [[Missing note]].\n");

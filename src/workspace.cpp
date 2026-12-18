@@ -182,6 +182,10 @@ QVariantList Workspace::resolveSources(const QStringList &values, const QUrl &no
     const QDir base(note.isEmpty() ? root : QFileInfo(note.toLocalFile()).absolutePath());
     for (auto value : values) {
         value = value.trimmed();
+        // Quotes typed into the property field along with the link are not
+        // part of the name: "[[Paper.pdf]]" means [[Paper.pdf]].
+        while (value.size() >= 2 && (value.front() == '"' || value.front() == '\'') && value.back() == value.front())
+            value = value.mid(1, value.size() - 2).trimmed();
         const bool wiki = value.startsWith("[[") && value.endsWith("]]");
         if (wiki)
             value = value.mid(2, value.size() - 4).section('|', 0, 0).section('#', 0, 0).trimmed();
