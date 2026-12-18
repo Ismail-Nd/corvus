@@ -70,3 +70,7 @@ HEADERS += src/referenceimage.h
 SOURCES += src/referenceimage.cpp
 HEADERS += src/graphitem.h
 SOURCES += src/graphitem.cpp
+
+HEADERS += src/homestats.h
+SOURCES += src/homestats.cpp
+qtHaveModule(pdf): QT += pdf

@@ -85,6 +85,9 @@ public:
     NotesModel *templates() { return &m_templates; }
     QStringList recentVaults() const { return m_recentVaults; }
 
+    Q_INVOKABLE QObject *homeStats();
+    Q_INVOKABLE bool completeTask(const QString &path, int position, const QString &line);
+    Q_INVOKABLE QString existingDaily(const QString &isoDate) const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void setPinned(const QString &path, bool pinned);
     Q_INVOKABLE QString resolveWikiLink(const QString &name) const;
@@ -171,6 +174,7 @@ private:
     void exportDocument(const QString &path, bool pdf);
     Workspace *m_workspace;
     QMetaObject::Connection m_urlConnection;
+    QObject *m_homeStats = nullptr;
     NoteIndex m_index;
     Filters m_filters;
     QString m_error, m_settingsKey;

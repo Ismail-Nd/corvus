@@ -1,4 +1,5 @@
 #include "noteslibrary.h"
+#include "homestats.h"
 #include "templates.h"
 #include "searchquery.h"
 #include "atomicrename.h"
@@ -640,24 +641,9 @@ void NotesLibrary::trashNote(const QString &path) {
 }
 
 namespace {
-bool rewriteLinks(const NoteIndex &index, const IndexedNote &note, const QString &from,
-                  const QString &to, const QSet<QString> &dirty) {
-    QString text = note.text;
-    // Work backwards so the original offsets stay valid for subsequent edits.
-    for (auto it = note.metadata.links.crbegin(); it != note.metadata.links.crend(); ++it) {
-        if (!it->wiki || index.resolve(it->target, note.path) != from)
-            continue;
-        QString replacement = QFileInfo(to).completeBaseName();
-        const int slash = it->target.lastIndexOf('/');
-        if (slash >= 0)
-            replacement.prepend(it->target.left(slash + 1));
-        if (it->target.endsWith(".md", Qt::CaseInsensitive))
-            replacement += ".md";
-        text.replace(it->position, it->target.size(), replacement);
-    }
-    if (text == note.text)
-        return true;
-    if (dirty.contains(note.path) || !validNote(index.root, note.path))
+// Preserve byte encoding and line endings, and refuse a stale snapshot.
+bool saveIndexedEdit(const NoteIndex &index, const IndexedNote &note, const QString &text) {
+    if (!validNote(index.root, note.path))
         return false;
     QFile original(note.path);
     if (!original.open(QIODevice::ReadOnly))
@@ -680,6 +666,28 @@ bool rewriteLinks(const NoteIndex &index, const IndexedNote &note, const QString
     original.close();
     return validNote(index.root, note.path) && original.open(QIODevice::ReadOnly) &&
            original.readAll() == raw && output.commit();
+}
+
+bool rewriteLinks(const NoteIndex &index, const IndexedNote &note, const QString &from,
+                  const QString &to, const QSet<QString> &dirty) {
+    QString text = note.text;
+    // Work backwards so the original offsets stay valid for subsequent edits.
+    for (auto it = note.metadata.links.crbegin(); it != note.metadata.links.crend(); ++it) {
+        if (!it->wiki || index.resolve(it->target, note.path) != from)
+            continue;
+        QString replacement = QFileInfo(to).completeBaseName();
+        const int slash = it->target.lastIndexOf('/');
+        if (slash >= 0)
+            replacement.prepend(it->target.left(slash + 1));
+        if (it->target.endsWith(".md", Qt::CaseInsensitive))
+            replacement += ".md";
+        text.replace(it->position, it->target.size(), replacement);
+    }
+    if (text == note.text)
+        return true;
+    if (dirty.contains(note.path))
+        return false;
+    return saveIndexedEdit(index, note, text);
 }
 
 QString render(const QString &target, const QString &markdown, bool pdf) {
@@ -933,4 +941,41 @@ QVariantMap NotesLibrary::replaceInNote(const QString &path, int position, const
     edit["inTab"] = false;
     refresh();
     return edit;
+}
+
+QObject *NotesLibrary::homeStats() {
+    if (!m_homeStats)
+        m_homeStats = new HomeStats(this);
+    return m_homeStats;
+}
+
+QString NotesLibrary::existingDaily(const QString &isoDate) const {
+    const auto path = dailyPath(QDate::fromString(isoDate, Qt::ISODate));
+    return m_index.notes.contains(path) ? path : QString();
+}
+
+bool NotesLibrary::completeTask(const QString &path, int position, const QString &line) {
+    const auto note = m_index.notes.constFind(path);
+    if (note == m_index.notes.cend() || !line.contains("[ ]"))
+        return false;
+    for (const auto &task : note->metadata.tasks) {
+        if (task.done || task.position != position || note->text.mid(position, task.length) != line)
+            continue;
+        const int tab = m_workspace->tabForPath(path);
+        if (tab >= 0) {
+            auto *editor = m_workspace->documentAt(tab);
+            if (editor->currentDocumentText() != note->text || !editor->toggleTask(position))
+                return false;
+            // Keep normal autosave and undo behaviour for open editors.
+            return true;
+        }
+        QString checked = note->text;
+        checked[position + line.indexOf("[ ]") + 1] = 'x';
+        if (!saveIndexedEdit(m_index, *note, checked))
+            return false;
+        m_files.insert(path);
+        schedule();
+        return true;
+    }
+    return false;
 }

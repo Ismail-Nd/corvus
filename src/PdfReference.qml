@@ -56,7 +56,7 @@ Item {
     function position() {
         const row = table ? Math.max(0, table.topRow) : page;
         const cell = table ? table.itemAtCell(0, row) : null;
-        return { page: cell ? row : page, zoom: fitting ? 0 : reader.renderScale,
+        return { pages: pages, page: cell ? row : page, zoom: fitting ? 0 : reader.renderScale,
                  x: cell ? (table.contentX - cell.x) / reader.renderScale : 0,
                  y: cell ? (table.contentY - cell.y) / reader.renderScale : 0 };
     }

@@ -93,6 +93,7 @@ LoadedNote load(const QString &root, const QString &path) {
     note.fileName = info.fileName();
     note.foldedFileName = MarkdownHighlighter::searchFolded(note.fileName);
     note.modified = info.lastModified();
+    note.created = info.birthTime();
     note.size = info.size();
     note.text = QString::fromUtf8(file.readAll());
     if (file.error() != QFileDevice::NoError) {
@@ -137,6 +138,7 @@ void NoteIndex::update(const QSet<QString> &files, const QSet<QString> &director
     if (files.isEmpty() && directories.isEmpty()) {
         notes.clear();
         folders.clear();
+        attachmentsByFolder.clear();
         pending.insert(root);
         linked = false;
     }
@@ -150,6 +152,7 @@ void NoteIndex::update(const QSet<QString> &files, const QSet<QString> &director
         pending.remove(path);
         const QFileInfo directory(path);
         if (!directory.isDir() || directory.canonicalFilePath() != path) {
+            attachmentsByFolder.removeIf([&](auto it) { return inside(path, it.key()); });
             folders.removeIf([&](const QString &folder) { return inside(path, folder); });
             notes.removeIf([&](auto it) { return inside(path, it.key()); });
             if (path == root)
@@ -157,6 +160,7 @@ void NoteIndex::update(const QSet<QString> &files, const QSet<QString> &director
             continue;
         }
         folders.insert(path);
+        int attachments = 0;
         QSet<QString> children;
         const auto entries = QDir(path).entryInfoList(
             QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDir::NoSort);
@@ -171,8 +175,11 @@ void NoteIndex::update(const QSet<QString> &files, const QSet<QString> &director
                 if (previous == notes.cend() || previous->modified != info.lastModified() ||
                     previous->size != info.size())
                     reads.append(child);
+            } else {
+                ++attachments;
             }
         }
+        attachmentsByFolder[path] = attachments;
         if (directories.isEmpty())
             continue;
         for (const QString &folder : std::as_const(folders))

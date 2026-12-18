@@ -17,7 +17,7 @@ struct IndexedNote {
     QStringList tagPaths;  // every tag with its parents: a/b gives a/b and a
     size_t names = 0;      // hash of the path, title and aliases links can reach it by
     int words = 0;
-    QDateTime modified;
+    QDateTime modified, created;
     qint64 size = 0;
 
     QVariantMap row(bool pinned = false) const;
@@ -34,6 +34,7 @@ struct NoteIndex {
     QString root;
     QMap<QString, IndexedNote> notes;
     QSet<QString> folders;
+    QMap<QString, int> attachmentsByFolder;
     QString error;
 
     void update(const QSet<QString> &files = {}, const QSet<QString> &directories = {});

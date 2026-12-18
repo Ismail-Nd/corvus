@@ -15,7 +15,7 @@ public:
     QVariantList history() const;
     static QVariantList diff(const QString &before, const QString &after);
 
-private:
     QStringList ids() const;
+private:
     QString m_directory;
 };
