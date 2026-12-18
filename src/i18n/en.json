@@ -392,6 +392,7 @@
   "Icons": "Icons",
   "Image": "Image",
   "Images (*.png *.jpg *.jpeg *.webp *.bmp *.avif)": "Images (*.png *.jpg *.jpeg *.webp *.bmp *.avif)",
+  "in %1": "in %1",
   "In a done task": "In a done task",
   "In a task": "In a task",
   "In an open task": "In an open task",

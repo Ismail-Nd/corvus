@@ -392,6 +392,7 @@
   "Icons": "Ikoner",
   "Image": "Billede",
   "Images (*.png *.jpg *.jpeg *.webp *.bmp *.avif)": "Billeder (*.png *.jpg *.jpeg *.webp *.bmp *.avif)",
+  "in %1": "i %1",
   "In a done task": "I en udført opgave",
   "In a task": "I en opgave",
   "In an open task": "I en åben opgave",

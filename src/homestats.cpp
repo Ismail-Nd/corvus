@@ -7,11 +7,32 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <algorithm>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QtConcurrent/QtConcurrentRun>
 #ifdef QT_PDF_LIB
 #include <QPdfDocument>
 #endif
+
+namespace {
+// A note's first line as plain words: no list or task markers, emphasis,
+// code ticks or link syntax, so a card reads like a sentence.
+QString plainExcerpt(QString text)
+{
+    static const QList<std::pair<QRegularExpression, QString>> rules{
+        {QRegularExpression(QStringLiteral("^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[ xX]\\]\\s+)?")), QString()},
+        {QRegularExpression(QStringLiteral("^\\s*(?:#{1,6}|>)\\s*")), QString()},
+        {QRegularExpression(QStringLiteral("!\\[\\[[^\\]]*\\]\\]|!\\[[^\\]]*\\]\\([^)]*\\)")), QString()},
+        {QRegularExpression(QStringLiteral("\\[\\[(?:[^\\]|]*\\|)?([^\\]]*)\\]\\]")), QStringLiteral("\\1")},
+        {QRegularExpression(QStringLiteral("\\[([^\\]]*)\\]\\([^)]*\\)")), QStringLiteral("\\1")},
+        {QRegularExpression(QStringLiteral("(\\*\\*|__|~~|`)")), QString()},
+        {QRegularExpression(QStringLiteral("(^|\\s)[*_]([^*_]+)[*_](?=\\s|[.,;:!?]|$)")), QStringLiteral("\\1\\2")},
+    };
+    for (const auto &[re, with] : rules)
+        text.replace(re, with);
+    return text.simplified();
+}
+}
 
 HomeStats::HomeStats(NotesLibrary *library) : QObject(library), m_library(library) {
     connect(library, &NotesLibrary::rootPathChanged, this, [this] {
@@ -128,7 +149,7 @@ HomeStats::Result HomeStats::collect(const NoteIndex &index, QDate today) {
         }
         if (recent.size() < 5) {
             auto item = row;
-            item["excerpt"] = n->metadata.snippet;
+            item["excerpt"] = plainExcerpt(n->metadata.snippet);
             item["modified"] = n->modified;
             recent.append(item);
         }

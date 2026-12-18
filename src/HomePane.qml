@@ -308,6 +308,12 @@ FocusScope {
                                     LabelText { Layout.fillWidth: true; text: paper.modelData.paper; font.weight: Font.Medium }
                                     Detail { text: qsTr("p. %1 / %2").arg(paper.modelData.page).arg(paper.modelData.pages || "—") }
                                 }
+                                // The note the paper belongs to, under its name and above its bar,
+                                // so each paper reads as one group.
+                                Detail {
+                                    Layout.fillWidth: true; Layout.topMargin: -pageRoot.ui.gap4
+                                    text: qsTr("in %1").arg(paper.modelData.title); elide: Text.ElideRight
+                                }
                                 Rectangle {
                                     Layout.fillWidth: true; implicitHeight: pageRoot.ui.gap4
                                     radius: height/2; color: pageRoot.ui.chip
@@ -316,7 +322,6 @@ FocusScope {
                                         height: parent.height; radius: height/2; color: pageRoot.ui.accent
                                     }
                                 }
-                                Detail { Layout.fillWidth: true; text: paper.modelData.title }
                             }
                         }
                     }
