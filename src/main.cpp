@@ -17,6 +17,7 @@
 #include <QUrl>
 #include <QWindow>
 #include <QFile>
+#include <QFileInfo>
 
 #include <algorithm>
 
@@ -29,6 +30,7 @@
 #include "frontmatterwriter.h"
 #include "coverrenderer.h"
 #include "graphitem.h"
+#include "referenceimage.h"
 #include "cli.h"
 #include "systemtheme.h"
 #include "translator.h"
@@ -87,6 +89,7 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<FrontmatterWriter>("Corvus.Editor", 1, 0, "FrontmatterWriter");
     CoverRenderer::registerTypes();
     qmlRegisterType<GraphItem>("Corvus.Editor", 1, 0, "GraphItem");
+    qmlRegisterType<ReferenceImage>("Corvus.Editor", 1, 0, "ReferenceImage");
     if (!shot.isEmpty() && app.platformName() == "offscreen")
         QCursor::setPos(-100, -100);
     app.setApplicationName(QStringLiteral("corvus"));
@@ -165,7 +168,7 @@ int main(int argc, char *argv[]) {
 
     const QStringList args = app.arguments();
     if (args.size() > 1) {
-        const auto url = QUrl::fromLocalFile(args.at(1));
+        const auto url = QUrl::fromLocalFile(QFileInfo(args.at(1)).absoluteFilePath());
         const int existing = workspace->tabForPath(url.toLocalFile());
         if (existing >= 0)
             workspace->setActiveIndex(existing);

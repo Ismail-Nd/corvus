@@ -1095,6 +1095,11 @@ void Backend::setStatus(const QString &status) {
 }
 
 void Backend::saveTo(const QUrl &url) {
+    // Metadata-only backends for reference tabs must never overwrite their file.
+    if (!m_document && !Workspace::referenceKind(m_fileUrl).isEmpty()) {
+        emit saveFailed();
+        return;
+    }
     if (!url.isLocalFile()) {
         setStatus(tr("Only local files can be saved."));
         emit saveFailed();

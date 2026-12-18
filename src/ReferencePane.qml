@@ -1,0 +1,177 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+Item {
+    id: pane
+    objectName: "referencePane"
+    required property var document
+    required property int index
+    required property string referenceKind
+    required property var ui
+    required property var host
+    readonly property var backend: document
+    readonly property var textEdit: null
+    readonly property bool searchOpen: false
+    readonly property bool pdf: referenceKind === "pdf"
+    readonly property string stateKey: "reference/" + Qt.md5(document.fileUrl.toString())
+    readonly property var view: loader.item
+    readonly property bool ready: !!view && view.ready
+    readonly property string errorText: loader.status === Loader.Error || (component && component.status === Component.Error)
+        ? qsTr("Install qt6-webengine to read PDFs here")
+        : view && view.failed ? qsTr("This file could not be read.") : ""
+    property var component
+    clip: true
+
+    function requestClose() { savePosition(); host.finishTabClose(index); }
+    function focusEditor() { forceActiveFocus(); }
+    function activate() {
+        host.workspace.activeIndex = index;
+        focusEditor();
+    }
+    function zoom(id) {
+        if (!ready) return;
+        if (id === "reset-size") view.fit();
+        else view.zoomBy(id === "bigger" ? 1.25 : 0.8);
+    }
+    function savePosition() {
+        if (ready && view.initialized)
+            document.setUiState(stateKey, JSON.stringify(view.position()));
+    }
+    onVisibleChanged: {
+        if (visible) focusEditor();
+        else savePosition();
+    }
+    Component.onCompleted: {
+        // Compile separately so a missing optional import doesn't issue a Loader warning.
+        component = Qt.createComponent(Qt.resolvedUrl(pdf ? "PdfReference.qml" : "ImageReference.qml"));
+        if (visible) focusEditor();
+    }
+    Loader {
+        id: loader
+        anchors.fill: parent
+        anchors.margins: pane.ui.gap8
+        sourceComponent: pane.component && pane.component.status === Component.Ready ? pane.component : null
+        onLoaded: {
+            let saved = {};
+            try { saved = JSON.parse(pane.document.uiState(pane.stateKey, "{}")); } catch (_) {}
+            item.open(pane.document.fileUrl, saved);
+        }
+    }
+    TapHandler {
+        acceptedButtons: Qt.AllButtons
+        onPressedChanged: if (pressed) {
+            pane.host.workspace.activeIndex = pane.index;
+            if (!pageInput.contains(pageInput.mapFromItem(pane, point.position)) || !pageInput.visible)
+                pane.focusEditor();
+        }
+    }
+    WheelHandler {
+        acceptedModifiers: Qt.ControlModifier
+        target: null
+        onWheel: event => {
+            pane.activate();
+            pane.zoom(event.angleDelta.y > 0 ? "bigger" : "smaller");
+            event.accepted = true;
+        }
+    }
+    Keys.onPressed: event => {
+        if (pdf && ready && event.matches(StandardKey.Copy)) {
+            view.copy();
+            event.accepted = true;
+        }
+    }
+    Label {
+        objectName: "referenceError"
+        visible: text.length > 0
+        anchors.centerIn: parent
+        width: parent.width - pane.ui.gap24
+        text: pane.errorText
+        color: pane.ui.muted
+        font.family: pane.ui.uiFont
+        font.pixelSize: pane.ui.body
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+    }
+
+    component Tool: OutlineIconButton {
+        implicitWidth: pane.ui.s(32)
+        implicitHeight: pane.ui.s(32)
+        radius: width / 2
+        iconColor: pane.ui.text
+        iconSize: pane.ui.iconSize
+    }
+    Island {
+        ui: pane.ui
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Math.max(0, ui.gap16 - ui.islandRadius)
+        visible: !pane.host.chromeHidden
+        color: ui.floating
+        shadow: ui.shadowDock
+        width: controls.implicitWidth + ui.gap16
+        height: ui.dockHeight
+        border.color: ui.outline
+        scale: Math.min(1, Math.max(0, pane.width - ui.gap8) / width)
+        radius: height / 2
+        RowLayout {
+            id: controls
+            anchors.centerIn: parent
+            spacing: pane.ui.gap4
+            Item {
+                visible: pane.pdf && pane.ready
+                implicitWidth: Math.max(pageLabel.implicitWidth + pane.ui.gap8, pane.ui.s(54))
+                implicitHeight: pane.ui.s(32)
+                Label {
+                    id: pageLabel
+                    anchors.centerIn: parent
+                    visible: !pageInput.activeFocus
+                    text: parent.visible ? qsTr("%1 / %2").arg(pane.view.page + 1).arg(pane.view.pages) : ""
+                    color: pane.ui.text
+                    font.family: pane.ui.uiFont
+                    font.pixelSize: pane.ui.small
+                }
+                TextInput {
+                    id: pageInput
+                    TapHandler { onTapped: pageInput.selectAll() }
+                    objectName: "referencePageInput"
+                    anchors.fill: parent
+                    horizontalAlignment: TextInput.AlignHCenter
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: pane.ui.text
+                    font: pageLabel.font
+                    validator: IntValidator { bottom: 1; top: pane.pdf && pane.ready ? pane.view.pages : 1 }
+                    onActiveFocusChanged: {
+                        text = activeFocus ? String(pane.view.page + 1) : "";
+                        if (activeFocus) selectAll();
+                    }
+                    onAccepted: { pane.view.jump(Number(text) - 1); pane.focusEditor(); }
+                    Keys.onEscapePressed: pane.focusEditor()
+                }
+            }
+            Tool {
+                visible: pane.ready
+                iconName: "zoom-out"
+                tooltip: qsTr("Zoom out")
+                onClicked: pane.zoom("smaller")
+            }
+            Tool {
+                visible: pane.ready
+                iconName: "zoom-in"
+                tooltip: qsTr("Zoom in")
+                onClicked: pane.zoom("bigger")
+            }
+            Tool {
+                visible: pane.ready
+                iconName: "fullscreen"
+                tooltip: pane.pdf ? qsTr("Fit width") : qsTr("Fit to pane")
+                onClicked: pane.zoom("reset-size")
+            }
+            Tool {
+                iconName: "window"
+                tooltip: qsTr("Open in default app")
+                onClicked: Qt.openUrlExternally(pane.document.fileUrl)
+            }
+        }
+    }
+}

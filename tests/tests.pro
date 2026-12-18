@@ -66,5 +66,7 @@ HEADERS += ../src/graphmodel.h
 SOURCES += ../src/graphmodel.cpp
 HEADERS += ../src/graphlayout.h
 SOURCES += ../src/graphlayout.cpp
+HEADERS += ../src/referenceimage.h
+SOURCES += ../src/referenceimage.cpp
 HEADERS += ../src/graphitem.h
 SOURCES += ../src/graphitem.cpp

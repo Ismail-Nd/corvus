@@ -2,6 +2,10 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="UiTokens.qml">UiTokens.qml</file>
+        <file>ReferencePane.qml</file>
+        <file>ImageReference.qml</file>
+        <file>PdfReference.qml</file>
+        <file>icons/pdf.svg</file>
         <file>GraphView.qml</file>
         <file>SidebarArt.qml</file>
         <file>FormulaView.qml</file>
