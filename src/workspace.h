@@ -54,11 +54,14 @@ class Workspace : public QAbstractListModel {
     void setFolder(const QUrl &folder);
     QVariantList files() const { return m_files; }
     QString status() const { return m_status; }
+    void openStartupHome();
+    Q_INVOKABLE void openHome();
     Q_INVOKABLE void newTab(const QUrl &url = {});
     Q_INVOKABLE static QString referenceKind(const QUrl &url);
     Q_INVOKABLE QVariantMap pdfLink(const QString &target, const QUrl &source, bool wiki) const;
     Q_INVOKABLE QVariantMap referenceSource(const QUrl &file) const;
     Q_INVOKABLE void openReference(const QUrl &url, bool activate = true);
+    static QVariantList resolveSources(const QStringList &values, const QUrl &note, const QString &root);
     Q_INVOKABLE QVariantList noteSources(const QStringList &values, const QUrl &note) const;
     Q_INVOKABLE void saveSession() const;
     Q_INVOKABLE void initializeWindow(QWindow *window);

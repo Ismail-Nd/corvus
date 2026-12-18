@@ -48,7 +48,7 @@ QVariant Workspace::data(const QModelIndex &index, int role) const {
     if (role == DocumentRole)
         return QVariant::fromValue(b);
     if (role == TitleRole)
-        return b->fileName();
+        return m_tabs.at(index.row()).reference == "home" ? tr("Home") : b->fileName();
     if (role == DirtyRole)
         return b->modified();
     return {};
@@ -71,8 +71,8 @@ void Workspace::setActiveIndex(int index) {
 void Workspace::append(Backend *document, const QUrl &url, int pane, bool activate) {
     const int row = m_tabs.size();
     beginInsertRows({}, row, row);
-    const auto kind = referenceKind(url);
-    if (!kind.isEmpty())
+    const auto kind = url == QUrl("corvus:home") ? QStringLiteral("home") : referenceKind(url);
+    if (!kind.isEmpty() && kind != "home")
         document->setFileUrl(url); // A reference never attaches a text document or loads bytes as text.
     m_tabs.append({document, kind.isEmpty() ? url : QUrl(), pane, false, kind});
     m_panes[pane].active = row;
@@ -93,6 +93,36 @@ void Workspace::append(Backend *document, const QUrl &url, int pane, bool activa
     if (activate) setActiveIndex(row);
     else emit panesChanged();
 }
+void Workspace::openHome() {
+    for (int i = 0; i < rowCount(); ++i)
+        if (m_tabs.at(i).reference == "home")
+            return setActiveIndex(i);
+    createTab(QUrl("corvus:home"), activePane());
+}
+
+void Workspace::openStartupHome() {
+    const bool blank = rowCount() == 1 && m_tabs.first().reference.isEmpty()
+        && m_tabs.first().pending.isEmpty() && activeBackend()->fileUrl().isEmpty()
+        && !activeBackend()->modified() && activeBackend()->currentDocumentText().isEmpty();
+    if (!blank && !QSettings().value("ui/prefs/openHome", true).toBool())
+        return;
+    openHome();
+    if (blank)
+        removeTab(0);
+    if (m_active > 0) {
+        beginMoveRows({}, m_active, m_active, {}, 0);
+        m_tabs.move(m_active, 0);
+        for (auto &pane : m_panes) {
+            if (pane.active == m_active) pane.active = 0;
+            else if (pane.active >= 0 && pane.active < m_active) ++pane.active;
+        }
+        m_active = 0;
+        endMoveRows();
+        emit panesChanged();
+        emit activeChanged();
+    }
+}
+
 void Workspace::newTab(const QUrl &url) {
     if (!referenceKind(url).isEmpty())
         openReference(url);
@@ -144,8 +174,12 @@ QVariantMap Workspace::referenceSource(const QUrl &file) const {
 }
 
 QVariantList Workspace::noteSources(const QStringList &values, const QUrl &note) const {
+    return resolveSources(values, note, folderPath());
+}
+
+QVariantList Workspace::resolveSources(const QStringList &values, const QUrl &note, const QString &root) {
     QVariantList result;
-    const QDir base(note.isEmpty() ? folderPath() : QFileInfo(note.toLocalFile()).absolutePath());
+    const QDir base(note.isEmpty() ? root : QFileInfo(note.toLocalFile()).absolutePath());
     for (auto value : values) {
         value = value.trimmed();
         const bool wiki = value.startsWith("[[") && value.endsWith("]]");
@@ -156,8 +190,8 @@ QVariantList Workspace::noteSources(const QStringList &values, const QUrl &note)
             continue;
         const QString name = url.isLocalFile() ? url.toLocalFile() : value;
         QString path = base.absoluteFilePath(name);
-        const QString vaultPath = QDir(folderPath()).absoluteFilePath(name);
-        if (!folderPath().isEmpty() && (wiki || !QFileInfo(path).isFile()) && QFileInfo(vaultPath).isFile())
+        const QString vaultPath = QDir(root).absoluteFilePath(name);
+        if (!root.isEmpty() && (wiki || !QFileInfo(path).isFile()) && QFileInfo(vaultPath).isFile())
             path = vaultPath;
         const auto file = QUrl::fromLocalFile(QDir::cleanPath(path));
         if (!referenceKind(file).isEmpty() && QFileInfo(path).isFile())
@@ -172,7 +206,7 @@ void Workspace::openReference(const QUrl &url, bool activate) {
     const auto file = QUrl::fromLocalFile(QFileInfo(url.toLocalFile()).absoluteFilePath());
     int target = -1;
     for (const auto &tab : std::as_const(m_tabs)) {
-        if (!tab.reference.isEmpty() && (tab.pane != activePane() || !m_tabs[m_active].reference.isEmpty())) {
+        if (!tab.reference.isEmpty() && tab.reference != "home" && (tab.pane != activePane() || !m_tabs[m_active].reference.isEmpty())) {
             target = tab.pane;
             if (tab.document->fileUrl() == file)
                 break;
@@ -815,6 +849,7 @@ QVariantList Workspace::panes() const {
                 if (m_tabs[j].pane == i && m_tabs[j].pinned == pinned)
                     rows.append(j);
         result.append(QVariantMap{{"tabs", rows}, {"active", m_panes[i].active},
+                                  {"home", m_panes[i].active >= 0 && m_tabs.at(m_panes[i].active).reference == "home"},
                                   {"activePinned", m_panes[i].active >= 0 && m_tabs.at(m_panes[i].active).pinned},
                                   {"stacked", m_panes[i].stacked}});
     }
@@ -977,8 +1012,8 @@ QJsonObject Workspace::layoutState() const {
     for (int i = 0; i < rowCount(); ++i) {
         const auto &tab = m_tabs.at(i);
         const auto url = tab.pending.isEmpty() ? tab.document->fileUrl() : tab.pending;
-        if (url.isLocalFile())
-            tabs.append(QJsonObject{{"path", url.toLocalFile()}, {"pane", tab.pane}, {"pin", tab.pinned},
+        if (url.isLocalFile() || tab.reference == "home")
+            tabs.append(QJsonObject{{"home", tab.reference == "home"}, {"path", url.toLocalFile()}, {"pane", tab.pane}, {"pin", tab.pinned},
                                     {"selected", m_panes.at(tab.pane).active == i}});
     }
     return {{"tabs", tabs}, {"tree", m_tree}, {"stacked", stacked}, {"focus", activePane()}};
@@ -1045,14 +1080,18 @@ QVariantMap Workspace::applyLayout(const QJsonObject &layout) {
     m_tree = layout["tree"];
     for (const auto flag : stacked)
         m_panes.append(Pane{-1, flag.toBool()});
+    bool hasHome = false;
     QMap<int, int> selected;
     for (const auto value : layout["tabs"].toArray()) {
         const auto item = value.toObject();
         const int pane = item["pane"].toInt();
         const auto path = item["path"].toString();
-        if (pane < 0 || pane >= m_panes.size() || (!QFileInfo(path).isFile() && referenceKind(QUrl::fromLocalFile(path)).isEmpty()))
+        const bool home = item["home"].toBool();
+        if (pane < 0 || pane >= m_panes.size() || (home ? hasHome :
+                (!QFileInfo(path).isFile() && referenceKind(QUrl::fromLocalFile(path)).isEmpty())))
             continue;
-        createTab(QUrl::fromLocalFile(path), pane);
+        hasHome |= home;
+        createTab(home ? QUrl("corvus:home") : QUrl::fromLocalFile(path), pane);
         if (item["pin"].toBool())
             togglePin(m_active);
         if (item["selected"].toBool())
