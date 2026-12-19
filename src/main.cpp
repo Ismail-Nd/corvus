@@ -18,6 +18,11 @@
 #include <QWindow>
 #include <QFile>
 #include <QFileInfo>
+#include <QCryptographicHash>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QProcess>
+#include <QStandardPaths>
 
 #include <algorithm>
 
@@ -63,6 +68,32 @@ static QList<QObject *> lookShortcuts(QObject *root) {
     return found;
 }
 
+// One Corvus per user and notes folder: a second launch hands its file (and
+// the launcher's activation token) to the window already open, and quits.
+static QString instanceName() {
+    const QByteArray key = (QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
+        + QLatin1Char('|') + qEnvironmentVariable("CORVUS_NOTES_FOLDER")).toUtf8();
+    return QStringLiteral("corvus-")
+        + QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex().left(16));
+}
+
+static QByteArray instanceMessage(const QStringList &args) {
+    const QString path = args.size() > 1 ? QFileInfo(args.at(1)).absoluteFilePath() : QString();
+    return (qEnvironmentVariable("XDG_ACTIVATION_TOKEN") + QLatin1Char('\n') + path).toUtf8();
+}
+
+static bool passToRunningInstance(const QString &name, const QByteArray &message) {
+    QLocalSocket socket;
+    socket.connectToServer(name);
+    if (!socket.waitForConnected(500))
+        return false;
+    socket.write(message);
+    socket.flush();
+    socket.waitForBytesWritten(1000);
+    socket.disconnectFromServer();
+    return true;
+}
+
 int main(int argc, char *argv[]) {
     // Answered before the application exists, so they need no display.
     if (const std::optional<int> exitCode =
@@ -103,6 +134,13 @@ int main(int argc, char *argv[]) {
     QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/IBMPlexMono-BoldItalic.ttf"));
     app.setOrganizationName(QStringLiteral("Corvus"));
     app.setOrganizationDomain(QStringLiteral("corvus.app"));
+
+    // The offscreen captures and tests always get a window of their own.
+    const bool single = shot.isEmpty() && app.platformName() != QLatin1String("offscreen");
+    const QString name = instanceName();
+    if (single && passToRunningInstance(name, instanceMessage(app.arguments())))
+        return 0;
+
     Legacy::migrateUserData();
 
     QQuickStyle::setStyle(QStringLiteral("Material"));
@@ -166,10 +204,8 @@ int main(int argc, char *argv[]) {
 
     backend.setParentWindow(qobject_cast<QWindow *>(engine.rootObjects().constFirst()));
 
-    workspace->openStartupHome();
-    const QStringList args = app.arguments();
-    if (args.size() > 1) {
-        const auto url = QUrl::fromLocalFile(QFileInfo(args.at(1)).absoluteFilePath());
+    const auto openPath = [workspace, &backend](const QString &path) {
+        const auto url = QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath());
         const int existing = workspace->tabForPath(url.toLocalFile());
         if (existing >= 0)
             workspace->setActiveIndex(existing);
@@ -177,6 +213,47 @@ int main(int argc, char *argv[]) {
             backend.openOrStartFile(url);
         else
             workspace->openFile(url);
+    };
+
+    workspace->openStartupHome();
+    const QStringList args = app.arguments();
+    if (args.size() > 1)
+        openPath(args.at(1));
+
+    QLocalServer instanceServer;
+    if (single) {
+        instanceServer.setSocketOptions(QLocalServer::UserAccessOption);
+        if (!instanceServer.listen(name)) {
+            QLocalServer::removeServer(name);
+            instanceServer.listen(name);
+        }
+        QObject::connect(&instanceServer, &QLocalServer::newConnection, &app, [&instanceServer, &engine, openPath] {
+            while (QLocalSocket *client = instanceServer.nextPendingConnection()) {
+                QObject::connect(client, &QLocalSocket::disconnected, client, &QObject::deleteLater);
+                QObject::connect(client, &QLocalSocket::readChannelFinished, client, [client, &engine, openPath] {
+                    const QString message = QString::fromUtf8(client->readAll());
+                    const QString token = message.section(QLatin1Char('\n'), 0, 0);
+                    const QString path = message.section(QLatin1Char('\n'), 1);
+                    if (!path.isEmpty())
+                        openPath(path);
+                    auto *window = qobject_cast<QWindow *>(engine.rootObjects().constFirst());
+                    if (!window)
+                        return;
+                    if (window->visibility() == QWindow::Minimized || !window->isVisible())
+                        window->showNormal();
+                    if (!token.isEmpty())
+                        qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());
+                    window->raise();
+                    window->requestActivate();
+                    // Hyprland only marks an activation request urgent by
+                    // default, so ask it directly to focus the window.
+                    if (!qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE"))
+                        QProcess::startDetached(QStringLiteral("hyprctl"),
+                            {QStringLiteral("dispatch"), QStringLiteral("focuswindow"),
+                             QStringLiteral("pid:%1").arg(QCoreApplication::applicationPid())});
+                });
+            }
+        });
     }
 
     // `omarchy agent look app` runs the app offscreen with these set, to see
