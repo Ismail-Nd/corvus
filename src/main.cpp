@@ -30,6 +30,7 @@
 #include "blockdecorations.h"
 #include "tableeditor.h"
 #include "embedlayout.h"
+#include "boarditem.h"
 #include "notecomposer.h"
 #include "markdownrenderer.h"
 #include "frontmatterwriter.h"
@@ -115,6 +116,7 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<BlockDecorations>("Corvus.Editor", 1, 0, "BlockDecorations");
     qmlRegisterType<TableEditor>("Corvus.Editor", 1, 0, "TableEditor");
     qmlRegisterType<EmbedLayout>("Corvus.Editor", 1, 0, "EmbedLayout");
+    qmlRegisterType<BoardItem>("Corvus.Editor", 1, 0, "BoardItem");
     qmlRegisterType<NoteComposer>("Corvus.Editor", 1, 0, "NoteComposer");
     qmlRegisterType<MarkdownRenderer>("Corvus.Editor", 1, 0, "MarkdownRenderer");
     qmlRegisterType<FrontmatterWriter>("Corvus.Editor", 1, 0, "FrontmatterWriter");

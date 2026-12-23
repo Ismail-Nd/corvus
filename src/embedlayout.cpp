@@ -1,4 +1,5 @@
 #include "embedlayout.h"
+#include "boarditem.h"
 #include "noteslibrary.h"
 #include <QAbstractTextDocumentLayout>
 #include <QQuickTextDocument>
@@ -14,7 +15,8 @@ QVariantMap EmbedLayout::scan(const QString &source, bool reading) const {
         const auto meta = MarkdownMetadata::parse(source);
         static const QRegularExpression picture("\\.(png|jpe?g|webp|gif|bmp|svg|avif)$", QRegularExpression::CaseInsensitiveOption);
         for (const auto &link : meta.links) {
-            if (!link.embed || link.target.contains(picture)) continue;
+            const bool board = BoardItem::isBoard(link.target);
+            if (!link.embed || (!board && link.target.contains(picture))) continue;
             const int start = link.start ? source.lastIndexOf('\n', link.start - 1) + 1 : 0;
             const int stop = link.start + link.length;
             int end = source.indexOf('\n', stop);
@@ -25,7 +27,7 @@ QVariantMap EmbedLayout::scan(const QString &source, bool reading) const {
                     || !source.mid(stop, end - stop).trimmed().isEmpty()) continue;
             const QString marker = u'\ue110' + QString::number(cards.size(), 36) + u'\ue111';
             cards << QVariantMap{{"start", start}, {"end", end}, {"target", link.target},
-                                 {"anchor", link.anchor}, {"marker", marker}};
+                                 {"anchor", link.anchor}, {"marker", marker}, {"board", board}};
             // Keep all following source offsets intact (tasks, folds, jumps).
             if (reading) masked.replace(link.start, link.length, marker.leftJustified(link.length));
         }

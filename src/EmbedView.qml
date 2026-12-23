@@ -75,7 +75,9 @@ Item {
             objectName: embeds.reading ? "readEmbed" : "liveEmbed"
             required property var modelData
             required property int index
+            readonly property bool board: modelData.board === true
             readonly property var note: {
+                if (board) return {}
                 embeds.revision
                 const origin = embeds.pane.backend.fileUrl
                 const indexed = engine.content(embeds.pane.library, origin, modelData.target, modelData.anchor, null)
@@ -87,7 +89,7 @@ Item {
             property bool expanded: false
             readonly property bool collapsed: clipped && !expanded
             readonly property int pad: embeds.ui.gap16
-            readonly property var page: renderer.render(embeds.pane.library, note.url || embeds.pane.backend.fileUrl,
+            readonly property var page: board ? { html: "", actions: {} } : renderer.render(embeds.pane.library, note.url || embeds.pane.backend.fileUrl,
                 note.text || "", { size: embeds.pane.editorFontPixelSize, width: Math.max(1, width - 2 * pad),
                     palette: embeds.ui.colors, foreground: embeds.ui.text, background: color, light: embeds.ui.light,
                     accent: embeds.ui.accent, attachments: embeds.host.attachmentsFolder || "attachments" })
@@ -95,21 +97,93 @@ Item {
                 : !embeds.pane.searchOpen && (embeds.editor.selectionEnd < modelData.start
                   || embeds.editor.selectionStart > modelData.end)
             width: embeds.width
-            height: windowed.y + windowed.height + pad + (clipped ? embeds.ui.pillHeight : 0)
+            height: board ? drawing.height : windowed.y + windowed.height + pad + (clipped ? embeds.ui.pillHeight : 0)
             color: Qt.tint(embeds.ui.islandFill, embeds.ui.fill(.045))
             radius: embeds.ui.islandRadius
             border.color: embeds.ui.islandBorder
             onHeightChanged: Qt.callLater(embeds.arrange)
             onVisibleChanged: Qt.callLater(embeds.arrange)
 
+            // The hidden link under a live card would show through its border.
+            Rectangle {
+                z: -1
+                visible: !embeds.reading
+                anchors.fill: parent
+                anchors.margins: -1
+                color: embeds.ui.page
+            }
+            Loader {
+                id: drawing
+                active: card.board
+                width: parent.width
+                sourceComponent: Item {
+                    id: frame
+                    readonly property real scaling: Math.min(1, width / Math.max(1, picture.contentSize.width))
+                    implicitHeight: picture.status !== "" ? embeds.ui.s(140)
+                        : Math.min(embeds.ui.s(440), Math.max(embeds.ui.s(100), picture.contentSize.height * scaling))
+                    BoardItem {
+                        id: picture
+                        objectName: "boardPicture"
+                        anchors.fill: parent
+                        path: {
+                            embeds.revision
+                            return locate(card.modelData.target, embeds.pane.backend.fileUrl, embeds.pane.attachmentsRoot,
+                                          embeds.pane.attachmentsFolder)
+                        }
+                        fontFamily: embeds.ui.uiFont
+                        inks: embeds.ui.boardInks
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: picture.status !== ""
+                        text: picture.status === "empty" ? qsTr("Empty board. Click to draw.")
+                            : picture.status === "missing" ? qsTr("Board not found") : qsTr("This board can't be read, so it is left as it is.")
+                        color: embeds.ui.muted
+                        font.family: embeds.ui.uiFont
+                        font.pixelSize: embeds.ui.body
+                    }
+                    MouseArea {
+                        id: draw
+                        objectName: "openBoard"
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (picture.status === "" || picture.status === "empty") embeds.pane.openBoard(picture.path)
+                            else if (!embeds.reading) embeds.pane.jumpTo(card.modelData.start + 1)
+                        }
+                    }
+                    Rectangle {
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.margins: embeds.ui.gap8
+                        visible: draw.containsMouse && picture.status === ""
+                        width: hint.implicitWidth + embeds.ui.gap16
+                        height: embeds.ui.pillHeight
+                        radius: height / 2
+                        color: embeds.ui.floating
+                        border.color: embeds.ui.outline
+                        Text {
+                            id: hint
+                            anchors.centerIn: parent
+                            text: qsTr("Click to edit")
+                            color: embeds.ui.text
+                            font.family: embeds.ui.uiFont
+                            font.pixelSize: embeds.ui.small
+                        }
+                    }
+                }
+            }
             MouseArea {
                 anchors.fill: parent
+                visible: !card.board
                 enabled: !embeds.reading
                 cursorShape: Qt.IBeamCursor
                 onClicked: embeds.pane.jumpTo(card.modelData.start + 1)
             }
             Rectangle {
                 id: badge
+                visible: !card.board
                 x: card.pad
                 anchors.verticalCenter: title.verticalCenter
                 width: embeds.ui.pillHeight
@@ -134,6 +208,7 @@ Item {
             }
             Text {
                 id: title
+                visible: !card.board
                 x: badge.x + badge.width + embeds.ui.gap8
                 y: embeds.ui.gap12
                 width: parent.width - x - card.pad - link.width - embeds.ui.gap8
@@ -147,6 +222,7 @@ Item {
             }
             Text {
                 id: link
+                visible: !card.board
                 anchors.verticalCenter: title.verticalCenter
                 anchors.right: parent.right
                 anchors.rightMargin: card.pad
@@ -157,6 +233,7 @@ Item {
             }
             MouseArea {
                 id: open
+                visible: !card.board
                 objectName: "openEmbed"
                 width: parent.width
                 height: title.y + title.height + embeds.ui.gap6
@@ -169,6 +246,7 @@ Item {
             }
             Item {
                 id: windowed
+                visible: !card.board
                 x: card.pad
                 y: title.y + title.height + embeds.ui.gap8
                 width: Math.max(1, card.width - 2 * card.pad)

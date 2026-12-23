@@ -1,4 +1,5 @@
 #include "homestats.h"
+#include <QImageReader>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPointer>
@@ -35,6 +36,7 @@
 #include "blockdecorations.h"
 #include "tableeditor.h"
 #include "embedlayout.h"
+#include "boarditem.h"
 #include "renderservice.h"
 #include "notecomposer.h"
 #include "markdownrenderer.h"
@@ -981,6 +983,129 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void drawsABoardInsideANote() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Plan.md");
+        writeFile(path, "Start\n\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        editor->setProperty("cursorPosition", editor->property("length"));
+        QVERIFY(QMetaObject::invokeMethod(notes.pane(), "insertBlock", Q_ARG(QVariant, "board")));
+        QVERIFY(editor->property("text").toString().contains(QRegularExpression("!\\[\\[Board .*\\.board\\.svg\\]\\]\n$")));
+        auto *board = findInWindow<BoardItem *>(notes.pane(), "boardCanvas");
+        QVERIFY(board);
+        QTRY_VERIFY(board->hasActiveFocus());
+        QCOMPARE(board->status(), "empty");
+        const auto at = [&](double x, double y) { return board->mapToScene({x, y}).toPoint(); };
+        const auto drag = [&](QPoint from, QPoint to) {
+            QTest::mousePress(notes.window, Qt::LeftButton, {}, from);
+            QTest::mouseMove(notes.window, (from + to) / 2);
+            QTest::mouseMove(notes.window, to);
+            QTest::mouseRelease(notes.window, Qt::LeftButton, {}, to);
+        };
+        // Two boxes and an arrow between them, each picked by its key.
+        QTest::keyClick(notes.window, Qt::Key_R);
+        QCOMPARE(board->tool(), "rect");
+        drag(at(60, 120), at(160, 180));
+        QCOMPARE(board->tool(), "select");
+        QTest::keyClick(notes.window, Qt::Key_O);
+        drag(at(300, 120), at(400, 180));
+        QTest::keyClick(notes.window, Qt::Key_A);
+        drag(at(110, 150), at(350, 150));
+        QCOMPARE(board->elements().size(), 3);
+        const auto arrow = [&] { return board->elements().at(2); };
+        QCOMPARE(arrow().from, board->elements().at(0).id);
+        QCOMPARE(arrow().to, board->elements().at(1).id);
+        // Its ends stop at the edges, and follow a shape that is moved.
+        QVERIFY(std::abs(board->toView(arrow().a).x() - 166) < 2);
+        QVERIFY(std::abs(board->toView(arrow().b).x() - 294) < 2);
+        const auto before = arrow().b;
+        drag(at(350, 140), at(350, 260));
+        QVERIFY(arrow().b.y() > before.y() + 40);
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(arrow().b, before);
+        QVERIFY(editor->property("text").toString().contains(".board.svg"));
+        // Words go inside a shape.
+        QTest::mouseDClick(notes.window, Qt::LeftButton, {}, at(90, 135));
+        auto *words = findInWindow<QQuickItem *>(notes.pane(), "boardText");
+        QTRY_VERIFY(words->isVisible() && words->hasActiveFocus());
+        for (const char c : QByteArray("idea")) QTest::keyClick(notes.window, c);
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QCOMPARE(board->elements().at(0).text, "idea");
+        QTRY_VERIFY(board->hasActiveFocus());
+        QTest::keyClick(notes.window, Qt::Key_P);
+        drag(at(100, 300), at(200, 340));
+        QCOMPARE(board->elements().last().type, "pen");
+        QTest::keyClick(notes.window, Qt::Key_E);
+        drag(at(150, 280), at(150, 360));
+        QCOMPARE(board->elements().size(), 3);
+        // The file is a picture that carries the drawing.
+        const auto file = board->path();
+        QVERIFY(board->save());
+        QImageReader picture(file);
+        QVERIFY(picture.canRead() && !picture.read().isNull());
+        BoardItem again;
+        again.setPath(file);
+        QCOMPARE(again.elements().size(), 3);
+        QCOMPARE(again.elements().at(0).text, "idea");
+        QCOMPARE(again.elements().at(2).to, arrow().to);
+        // Esc steps out: tool, selection, board.
+        for (int i = 0; i < 4 && notes.pane()->property("boardOpen").toBool(); ++i) QTest::keyClick(notes.window, Qt::Key_Escape);
+        QVERIFY(!notes.pane()->property("boardOpen").toBool());
+        QTRY_VERIFY(editor->hasActiveFocus());
+        auto *shown = findInWindow<BoardItem *>(notes.pane(), "boardPicture");
+        QVERIFY(shown);
+        QTRY_VERIFY(shown->isVisible() && shown->height() > 50);
+        QCOMPARE(shown->elements().size(), 3);
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, shown->mapToScene({shown->width() / 2, 40}).toPoint());
+        QTRY_VERIFY(notes.pane()->property("boardOpen").toBool());
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.pane(), "boardDone"));
+        auto *done = findInWindow<QQuickItem *>(notes.pane(), "boardDone");
+        QTest::qWait(50);
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, done->mapToScene({10, 10}).toPoint());
+        QTRY_VERIFY(!notes.pane()->property("boardOpen").toBool());
+        // The / menu gets there too, and never reuses a board's name.
+        QTRY_VERIFY(editor->hasActiveFocus());
+        editor->setProperty("cursorPosition", editor->property("length"));
+        for (const char c : QByteArray("/board")) QTest::keyClick(notes.window, c);
+        QTest::qWait(100);
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_VERIFY(notes.pane()->property("boardOpen").toBool());
+        QTRY_VERIFY(findInWindow<BoardItem *>(notes.pane(), "boardCanvas"));
+        QTRY_VERIFY(findInWindow<BoardItem *>(notes.pane(), "boardCanvas")->hasActiveFocus());
+        QVERIFY(!editor->property("text").toString().contains("/board"));
+        QVERIFY(editor->property("text").toString().endsWith(" 2.board.svg]]\n"));
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(!notes.pane()->property("boardOpen").toBool());
+        notes.window->setProperty("viewMode", "read");
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.pane(), "readEmbed"));
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.pane(), "readEmbed")->height() > 50);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void neverOverwritesAForeignBoard() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Other.board.svg");
+        const QByteArray foreign = "<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0L9 9\"/></svg>";
+        writeFile(path, foreign);
+        {
+            BoardItem board;
+            board.setEditable(true);
+            board.setPath(path);
+            QCOMPARE(board.status(), "damaged");
+            QVERIFY(board.save());
+        }
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), foreign);
+        QCOMPARE(BoardItem::create(dir.path(), "attachments", "Other"), "Other.board.svg");
+        QCOMPARE(BoardItem::create(dir.path(), "attachments", "Other"), "Other 2.board.svg");
+        QCOMPARE(BoardItem::create(dir.path(), "../out", "Other"), "");
+        QVERIFY(BoardItem::locate("../../etc/passwd", QUrl::fromLocalFile(dir.filePath("A.md")), dir.path(), "attachments").isEmpty());
+    }
+
     void navigatesAndGrowsLiveTables() {
         QTemporaryDir dir;
         const auto path = dir.filePath("Grid.md");
@@ -1031,6 +1156,7 @@ private slots:
         qmlRegisterType<BlockDecorations>("Corvus.Editor", 1, 0, "BlockDecorations");
         qmlRegisterType<TableEditor>("Corvus.Editor", 1, 0, "TableEditor");
         qmlRegisterType<EmbedLayout>("Corvus.Editor", 1, 0, "EmbedLayout");
+        qmlRegisterType<BoardItem>("Corvus.Editor", 1, 0, "BoardItem");
         qmlRegisterType<NoteComposer>("Corvus.Editor", 1, 0, "NoteComposer");
         qmlRegisterType<MarkdownRenderer>("Corvus.Editor", 1, 0, "MarkdownRenderer");
         qmlRegisterType<FrontmatterWriter>("Corvus.Editor", 1, 0, "FrontmatterWriter");
@@ -2903,7 +3029,7 @@ private slots:
 
         typeInto(window, "/");
         QTRY_VERIFY(popover->property("opened").toBool());
-        QCOMPARE(rows().size(), 15);
+        QCOMPARE(rows().size(), 16);
         typeInto(window, "tab");
         QTRY_COMPARE(rows().value(0), QString("Table"));
         QTest::keyClick(window, Qt::Key_Return);

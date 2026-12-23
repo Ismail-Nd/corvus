@@ -98,7 +98,7 @@ Item {
     property bool chromeHidden: false
     // Typewriter scrolling keeps the caret's line at the middle of the view.
     property bool typewriter: false
-    readonly property bool editKeysEnabled: visible && hostWindow.activePane === win && !editor.readOnly
+    readonly property bool editKeysEnabled: visible && hostWindow.activePane === win && !editor.readOnly && !boardOpen
     signal closeReady()
     // A deferred focus request can steal the next shortcut from the sidebar.
     onVisibleChanged: if (visible) focusEditor()
@@ -117,7 +117,49 @@ Item {
             onActivated: (url, newTab) => newTab ? win.workspace.newTab(url) : win.workspace.openFile(url)
         }
     }
-    function focusEditor() { if (graphLayer.item) graphLayer.item.forceActiveFocus(); else if (reader.item) reader.item.focusText(); else editor.forceActiveFocus(); }
+    // A board opens over the note that shows it, and hands back to it.
+    property string boardPath: ""
+    property url boardNote
+    readonly property bool boardOpen: boardPath !== ""
+    readonly property string attachmentsRoot: attachments.root
+    readonly property string attachmentsFolder: attachments.folder
+    function openBoard(path) {
+        if (path === "") return;
+        closePopover();
+        boardNote = backend.fileUrl;
+        boardPath = path;
+    }
+    function insertBoard(start, end, lead) {
+        const name = boards.create(attachments.root, attachments.folder, qsTr("Board") + " " + Qt.formatDate(new Date(), "yyyy-MM-dd"));
+        if (name === "") {
+            hostWindow.showToast(qsTr("Could not create a board in the attachments folder."));
+            return;
+        }
+        EditorMutations.replaceRange(editor, start, end, lead + "![[" + name + "]]\n");
+        openBoard(boards.locate(name, backend.fileUrl, attachments.root, attachments.folder));
+    }
+    BoardItem { id: boards; visible: false }
+    Connections {
+        target: win.backend
+        // Another note in this tab leaves the board; a first save does not.
+        function onFileUrlChanged() {
+            if (win.boardOpen && win.boardNote.toString() !== "" && win.boardNote !== win.backend.fileUrl) win.boardPath = "";
+        }
+    }
+    Loader {
+        id: boardLayer
+        anchors.fill: parent
+        z: 90
+        active: win.boardOpen
+        onLoaded: if (win.visible) item.focusBoard()
+        sourceComponent: BoardEditor {
+            ui: win.ui
+            host: win.hostWindow
+            path: win.boardPath
+            onClosed: { win.boardPath = ""; win.focusEditor(); }
+        }
+    }
+    function focusEditor() { if (graphLayer.item) graphLayer.item.forceActiveFocus(); else if (boardLayer.item) boardLayer.item.focusBoard(); else if (reader.item) reader.item.focusText(); else editor.forceActiveFocus(); }
     function openFontPicker() { hostWindow.runCommand("font"); }
     function showShortcuts() { shortcutsDialog.open(); }
     // `length`, when given, selects that much from `position` (a search hit).
@@ -578,6 +620,7 @@ Item {
         { id: "link", group: qsTr("Media"), title: qsTr("Link"), detail: qsTr("To a web page"), icon: "link", keys: "link url", inline: "link" },
         { id: "cover", group: qsTr("Media"), title: qsTr("Add cover"), detail: qsTr("A gradient or image above the note"), icon: "image", keys: "cover gradient banner" },
         { id: "image", group: qsTr("Media"), title: qsTr("Image"), detail: qsTr("A picture from a file"), icon: "image", keys: "image picture", inline: "image" },
+        { id: "board", group: qsTr("Media"), title: qsTr("Board"), detail: qsTr("Draw and diagram inside the note"), icon: "board", keys: "board draw drawing canvas sketch diagram whiteboard" },
         { id: "code", group: qsTr("Advanced"), title: qsTr("Code block"), detail: qsTr("Code, kept as written"), icon: "code", keys: "code block fence", block: "```\n\n```", caret: 4 },
         { id: "table", group: qsTr("Advanced"), title: qsTr("Table"), detail: qsTr("Rows and columns"), icon: "table", keys: "table grid",
           block: "| " + qsTr("Column") + " | " + qsTr("Column") + " | " + qsTr("Column") + " |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |",
@@ -587,7 +630,7 @@ Item {
     ]
     // The Markdown a / row writes, for the popover's preview pane.
     function slashPreview(item) {
-        if (item.id === "template" || item.id === "cover") return "";
+        if (item.id === "template" || item.id === "cover" || item.id === "board") return "";
         if (item.line !== undefined) return item.line + "…";
         if (item.block !== undefined) return item.block;
         if (item.inline === "link") return "[" + qsTr("link text") + "](https://)";
@@ -805,6 +848,7 @@ Item {
         const atLineStart = /^[ \t]*$/.test(text.slice(lineStart));
         // A line's kind starts its own line; mid-line it begins a new one.
         const lead = atLineStart ? "" : "\n";
+        if (item.id === "board") { insertBoard(start, end, lead); return; }
         if (item.line !== undefined) {
             EditorMutations.replaceRange(editor, start, end, lead + item.line);
         } else if (item.block !== undefined) {

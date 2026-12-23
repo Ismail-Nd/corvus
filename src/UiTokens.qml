@@ -26,6 +26,8 @@ QtObject {
     property color selectionColor: colors.selection || Qt.tint(background, Qt.rgba(foreground.r, foreground.g, foreground.b, 0.2))
     // The theme's blue (color4), for uppercase section labels.
     property color blue: colors.color4 || colors.blue || accent
+    // The six inks of a drawing board, in the order its file numbers them.
+    readonly property var boardInks: [foreground, danger, colors.color3 || "#d9a441", colors.color2 || "#6fae78", blue, colors.color5 || "#b18cf2"]
     // Ink on the accent: dark on a light accent, white on a dark one, since
     // a fixed white label is unreadable on a light accent.
     readonly property color accentForeground: (0.299 * accent.r + 0.587 * accent.g + 0.114 * accent.b) > 0.6 ? "#111111" : "#ffffff"

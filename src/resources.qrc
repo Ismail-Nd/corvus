@@ -76,6 +76,7 @@
         <file alias="UnsavedChangesDialog.qml">UnsavedChangesDialog.qml</file>
         <file alias="ExternalChangeDialog.qml">ExternalChangeDialog.qml</file>
         <file alias="FontPicker.qml">FontPicker.qml</file>
+        <file>BoardEditor.qml</file>
         <file>EmbedView.qml</file>
         <file>ComposerDialog.qml</file>
         <file>SettingsSheet.qml</file>
@@ -145,6 +146,17 @@
         <file alias="icons/trash.svg">icons/trash.svg</file>
         <file alias="icons/typewriter.svg">icons/typewriter.svg</file>
         <file alias="icons/window.svg">icons/window.svg</file>
+        <file alias="icons/cursor.svg">icons/cursor.svg</file>
+        <file alias="icons/pen.svg">icons/pen.svg</file>
+        <file alias="icons/shape-rect.svg">icons/shape-rect.svg</file>
+        <file alias="icons/shape-ellipse.svg">icons/shape-ellipse.svg</file>
+        <file alias="icons/shape-diamond.svg">icons/shape-diamond.svg</file>
+        <file alias="icons/shape-arrow.svg">icons/shape-arrow.svg</file>
+        <file alias="icons/shape-line.svg">icons/shape-line.svg</file>
+        <file alias="icons/shape-text.svg">icons/shape-text.svg</file>
+        <file alias="icons/eraser.svg">icons/eraser.svg</file>
+        <file alias="icons/shape-fill.svg">icons/shape-fill.svg</file>
+        <file alias="icons/board.svg">icons/board.svg</file>
         <file alias="icons/zoom-in.svg">icons/zoom-in.svg</file>
         <file alias="icons/zoom-out.svg">icons/zoom-out.svg</file>
         <file alias="icons/tag.svg">icons/tag.svg</file>

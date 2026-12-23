@@ -201,6 +201,7 @@ Item {
         { id: "insert-divider", group: "insert", icon: "divider", title: qsTr("Divider"), keys: [], owner: "registry", insert: true },
         { id: "insert-cover", group: "insert", icon: "image", title: qsTr("Add cover"), keys: [], owner: "registry", insert: true },
         { id: "insert-image", group: "insert", icon: "image", title: qsTr("Image"), keys: [], owner: "registry", insert: true },
+        { id: "insert-board", group: "insert", icon: "board", title: qsTr("Drawing board"), keys: [], owner: "registry", insert: true, enabled: hasFolder },
         { id: "insert-template", group: "insert", icon: "file", title: qsTr("Insert template"), keys: [], owner: "registry", insert: true, enabled: hasFolder },
         { id: "extract-selection", group: "note", icon: "file-plus", title: qsTr("Extract selection to new note"), keys: [], owner: "registry",
           enabled: hasNote && hasPane && host.viewMode !== "read" && !!host.activePane.textEdit && !!host.activePane.textEdit.selectedText,
