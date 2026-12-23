@@ -139,6 +139,7 @@ signals:
     void busyChanged();
     void noteRequested(const QString &name);
     void helpRequested();
+    void insertRequested(const QString &what);   // "picture" or "note"
     void menuRequested(const QPointF &view);
     void inksChanged();
     void saveFailed();

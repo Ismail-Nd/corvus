@@ -42,6 +42,7 @@ Rectangle {
         onTextRequested: (area, text, pixelSize, centered, ink) => words.start(area, text, pixelSize, centered, ink)
         onNoteRequested: name => { if (editor.pane && save()) editor.pane.openWikiLink(name) }
         onHelpRequested: keys.open()
+        onInsertRequested: what => what === "note" ? editor.chooseNote() : editor.choosePicture()
         onMenuRequested: view => { words.commit(); (selected > 0 ? itemMenu : boardMenu).popup(board, view.x, view.y) }
         Accessible.name: qsTr("Drawing board")
         PinchHandler {
@@ -194,7 +195,7 @@ Rectangle {
                 model: [
                     { kind: "select", id: "select", icon: "cursor", name: qsTr("Select"), key: "V" },
                     { kind: "pen", id: editor.penTool, icon: editor.penTool, name: editor.penTool === "pen" ? qsTr("Pen") : qsTr("Highlighter"), key: editor.penTool === "pen" ? "P" : "H" },
-                    { kind: "shape", id: editor.shapeTool, icon: "shape-" + editor.shapeTool, name: qsTr("Shapes"), key: "R, O, D" },
+                    { kind: "shape", id: editor.shapeTool, icon: "shape-" + editor.shapeTool, name: qsTr("Shapes"), key: "R, C, D" },
                     { kind: "line", id: editor.lineTool, icon: "shape-" + editor.lineTool, name: qsTr("Arrows and lines"), key: "A, L" },
                     { kind: "text", id: "text", icon: "shape-text", name: qsTr("Text"), key: "T" },
                     { kind: "note", id: "note", icon: "sticky", name: qsTr("Sticky note"), key: "S" },
@@ -561,8 +562,8 @@ Rectangle {
     BoardMenu {
         id: insertMenu
         objectName: "boardInsertMenu"
-        IslandMenuItem { text: qsTr("Picture…"); iconName: "image"; onTriggered: editor.choosePicture() }
-        IslandMenuItem { text: qsTr("Link to a note…"); iconName: "file"; onTriggered: editor.chooseNote() }
+        IslandMenuItem { text: qsTr("Picture…"); iconName: "image"; shortcut: "I"; onTriggered: editor.choosePicture() }
+        IslandMenuItem { text: qsTr("Link to a note…"); iconName: "file"; shortcut: "N"; onTriggered: editor.chooseNote() }
     }
     BoardMenu {
         id: itemMenu
@@ -714,13 +715,14 @@ Rectangle {
                 Repeater {
                     model: [
                         [qsTr("Select, pen, highlighter"), "V, P, H"], [qsTr("Write in a shape or on a line"), "Enter"],
-                        [qsTr("Box, circle, diamond"), "R, O, D"], [qsTr("Add a connected shape"), "Ctrl+" + qsTr("arrow")],
+                        [qsTr("Box, circle, diamond"), "R, C, D"], [qsTr("Add a connected shape"), "Ctrl+" + qsTr("arrow")],
                         [qsTr("Arrow, line"), "A, L"], [qsTr("Copy while dragging"), "Alt"],
                         [qsTr("Text, sticky note, eraser"), "T, S, E"], [qsTr("Straight or square"), "Shift"],
                         [qsTr("Keep a tool"), qsTr("Double-click it")], [qsTr("Drag without lining up"), "Ctrl"],
                         [qsTr("Move around"), qsTr("Scroll, Space+drag")], [qsTr("Front, back"), "], ["],
                         [qsTr("Zoom"), qsTr("Ctrl+scroll")], [qsTr("Group, lock"), "Ctrl+G, Ctrl+L"],
-                        [qsTr("Fit, 100%, selection"), "Ctrl+0, 1, 2"], [qsTr("Copy as image"), "Ctrl+Shift+C"]
+                        [qsTr("Fit, 100%, selection"), "Ctrl+0, 1, 2"], [qsTr("Copy as image"), "Ctrl+Shift+C"],
+                        [qsTr("Insert a picture, a note"), "I, N"]
                     ]
                     delegate: RowLayout {
                         required property var modelData

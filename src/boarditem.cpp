@@ -1706,7 +1706,7 @@ bool BoardItem::key(QKeyEvent *event, bool act) {
         return false;
     }
     static const QHash<int, QString> tools{{Qt::Key_V, "select"}, {Qt::Key_P, "pen"}, {Qt::Key_R, "rect"},
-        {Qt::Key_O, "ellipse"}, {Qt::Key_D, "diamond"}, {Qt::Key_A, "arrow"}, {Qt::Key_L, "line"},
+        {Qt::Key_O, "ellipse"}, {Qt::Key_C, "ellipse"}, {Qt::Key_D, "diamond"}, {Qt::Key_A, "arrow"}, {Qt::Key_L, "line"},
         {Qt::Key_T, "text"}, {Qt::Key_E, "eraser"},
         {Qt::Key_S, "note"}, {Qt::Key_H, "marker"}};
     if (const auto tool = tools.value(k); !tool.isEmpty()) return run([&] { if (m_mode == Idle) setTool(tool); });
@@ -1725,6 +1725,8 @@ bool BoardItem::key(QKeyEvent *event, bool act) {
     case Qt::Key_Right: return nudge(step, 0);
     case Qt::Key_Up: return nudge(0, -step);
     case Qt::Key_Down: return nudge(0, step);
+    case Qt::Key_I: return run([&] { emit insertRequested("picture"); });
+    case Qt::Key_N: return run([&] { emit insertRequested("note"); });
     case Qt::Key_Question: return run([&] { emit helpRequested(); });
     case Qt::Key_BracketRight: return run([&] { arrange(true); });
     case Qt::Key_BracketLeft: return run([&] { arrange(false); });

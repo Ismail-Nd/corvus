@@ -1290,6 +1290,22 @@ private slots:
         QCOMPARE(board->picked()["kind"].toString(), "link");
         notes.window->resize(1280, 820);
         QTRY_VERIFY(board->width() > 900);
+        // Letters reach everything the tool bar does.
+        QTest::keyClick(notes.window, Qt::Key_C);
+        QCOMPARE(board->tool(), "ellipse");
+        QTest::keyClick(notes.window, Qt::Key_V);
+        QTest::keyClick(notes.window, Qt::Key_N);
+        QTRY_VERIFY(search->hasActiveFocus());
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(board->hasActiveFocus());
+        board->selectAll();
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        {
+            const auto &card = board->elements().last();
+            const auto spot = board->toView((card.a + card.b) / 2);
+            QTest::mouseClick(notes.window, Qt::LeftButton, {}, at(spot.x(), spot.y()));
+        }
+        QCOMPARE(board->picked()["kind"].toString(), "link");
         // Everything comes back from the file, which any program can show.
         QVERIFY(board->save());
         QImageReader picture(board->path());
