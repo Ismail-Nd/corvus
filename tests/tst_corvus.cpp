@@ -1085,6 +1085,338 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void arrangesABoardWithItsControls() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("Plan.md"), "Start\n\n");
+        writeFile(dir.filePath("Field notes.md"), "Seen at dusk.\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(dir.filePath("Plan.md"));
+        QVERIFY(editor);
+        editor->setProperty("cursorPosition", editor->property("length"));
+        QVERIFY(QMetaObject::invokeMethod(notes.pane(), "insertBlock", Q_ARG(QVariant, "board")));
+        auto *board = findInWindow<BoardItem *>(notes.pane(), "boardCanvas");
+        QVERIFY(board);
+        QTRY_VERIFY(board->hasActiveFocus());
+        const auto shot = [&](const char *name) {
+            if (!qEnvironmentVariableIsSet("CORVUS_BOARD_SHOTS")) return;
+            QTest::qWait(250);
+            notes.window->grabWindow().save(qEnvironmentVariable("CORVUS_BOARD_SHOTS") + "/" + name + ".png");
+        };
+        const auto at = [&](double x, double y) { return board->mapToScene({x, y}).toPoint(); };
+        const auto drag = [&](QPoint from, QPoint to, Qt::KeyboardModifiers keys = {}) {
+            QTest::mousePress(notes.window, Qt::LeftButton, keys, from);
+            // Movement carries the modifiers of a real drag, which mouseMove() leaves out.
+            for (const auto &p : {(from + to) / 2, to}) {
+                QMouseEvent move(QEvent::MouseMove, p, notes.window->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, keys);
+                QCoreApplication::sendEvent(notes.window, &move);
+            }
+            QTest::mouseRelease(notes.window, Qt::LeftButton, keys, to);
+        };
+        const auto type = [&](const char *text) {
+            auto *words = findInWindow<QQuickItem *>(notes.pane(), "boardText");
+            QTRY_VERIFY(words->isVisible() && words->hasActiveFocus());
+            for (const char c : QByteArray(text)) QTest::keyClick(notes.window, c);
+            QTest::keyClick(notes.window, Qt::Key_Return);
+            QTRY_VERIFY(board->hasActiveFocus());
+        };
+        const auto press = [&](const char *name) {
+            QQuickItem *item = nullptr;
+            QTRY_VERIFY2((item = findInWindow<QQuickItem *>(notes.window->contentItem(), name)) && item->isVisible(), name);
+            QTest::qWait(130);
+            QTest::mouseClick(notes.window, Qt::LeftButton, {}, item->mapToScene({item->width() / 2, item->height() / 2}).toPoint());
+        };
+        auto *options = findInWindow<QQuickItem *>(notes.pane(), "boardOptions");
+        QVERIFY(options && !options->isVisible());
+        shot("1-rest");
+        // A sticky note opens for writing as soon as it is down.
+        QTest::keyClick(notes.window, Qt::Key_S);
+        QVERIFY(options->isVisible());
+        shot("2-tool");
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, at(180, 260));
+        type("idea");
+        QCOMPARE(board->elements().at(0).type, "note");
+        QCOMPARE(board->elements().at(0).ink, 2);
+        QCOMPARE(board->elements().at(0).text, "idea");
+        QTRY_VERIFY(options->isVisible());
+        // Colour comes from the bar by the note, and is one step to undo.
+        press("boardColour");
+        press("boardInk-3");
+        QCOMPARE(board->elements().at(0).ink, 3);
+        // Ctrl+arrow grows a connected one, ready to write in.
+        QTest::keyClick(notes.window, Qt::Key_Right, Qt::ControlModifier);
+        type("plan");
+        QCOMPARE(board->elements().size(), 3);
+        QCOMPARE(board->elements().at(1).text, "plan");
+        QCOMPARE(board->elements().at(2).from, board->elements().at(0).id);
+        QCOMPARE(board->elements().at(2).to, board->elements().at(1).id);
+        // So does the dot beside it.
+        const auto dot = board->toView({board->elements().at(1).b.x(), (board->elements().at(1).a.y() + board->elements().at(1).b.y()) / 2}) + QPointF(20, 0);
+        QTest::mouseMove(notes.window, at(dot.x(), dot.y()));
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, at(dot.x(), dot.y()));
+        type("ship");
+        QCOMPARE(board->elements().size(), 5);
+        QCOMPARE(board->elements().at(4).from, board->elements().at(1).id);
+        // A grown one below lines up with its parent; an elbow bends to it.
+        QTest::keyClick(notes.window, Qt::Key_Down, Qt::ControlModifier);
+        type("rest");
+        press("boardKind-ellipse");
+        QCOMPARE(board->elements().at(5).type, "ellipse");
+        shot("3-shape");
+        const auto line = [&] { const auto &e = board->elements().at(6); return at(board->toView((e.a + e.b) / 2).x(), board->toView((e.a + e.b) / 2).y()); };
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, line());
+        QCOMPARE(board->picked()["kind"].toString(), "line");
+        press("boardRoute");
+        press("boardRoute-1");
+        QCOMPARE(board->elements().at(6).bend, 1);
+        press("boardStroke");
+        press("boardDashed");
+        QVERIFY(board->elements().at(6).dash);
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTest::mouseDClick(notes.window, Qt::LeftButton, {}, line());
+        type("then");
+        QCOMPARE(board->elements().at(6).text, "then");
+        shot("4-line");
+        // Dragging lines up with a neighbour unless Ctrl is held.
+        const auto spot = [&](int i) { const auto &e = board->elements().at(i); return board->toView(e.a) + QPointF(12, 12); };
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        const double top = board->elements().at(1).a.y();
+        const auto from = spot(0);
+        drag(at(from.x(), from.y()), at(from.x(), from.y() + 40), Qt::ControlModifier);
+        QCOMPARE(board->elements().at(0).a.y(), top + 40 / board->zoom());
+        const auto back = spot(0);
+        drag(at(back.x(), back.y()), at(back.x(), back.y() - 37));
+        QVERIFY(std::abs(board->elements().at(0).a.y() - top) < .01);
+        // Alt leaves the original behind.
+        const int before = board->elements().size();
+        const auto pull = spot(0);
+        drag(at(pull.x(), pull.y()), at(pull.x() + 6, pull.y() + 210), Qt::AltModifier);
+        QCOMPARE(board->elements().size(), before + 1);
+        QVERIFY(std::abs(board->elements().at(0).a.y() - top) < .01);
+        QCOMPARE(board->elements().last().text, "idea");
+        // Several at once: line up, group, and move as one.
+        QTest::keyClick(notes.window, Qt::Key_A, Qt::ControlModifier);
+        QTRY_COMPARE(board->picked()["kind"].toString(), "many");
+        shot("5-many");
+        press("boardAlign");
+        shot("6-align");
+        press("boardAlign-top");
+        QVERIFY(std::abs(board->elements().last().a.y() - board->elements().at(0).a.y()) < .01);
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QTest::keyClick(notes.window, Qt::Key_A, Qt::ControlModifier);
+        press("boardGroup");
+        QVERIFY(board->picked()["grouped"].toBool());
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        const auto one = spot(1);
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, at(one.x(), one.y()));
+        QCOMPARE(board->selected(), int(board->elements().size()));
+        QTest::keyClick(notes.window, Qt::Key_G, Qt::ControlModifier);
+        QVERIFY(!board->picked()["grouped"].toBool());
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        // A locked thing stays where it is until it is unlocked.
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, at(one.x(), one.y()));
+        QTest::keyClick(notes.window, Qt::Key_L, Qt::ControlModifier);
+        const auto held = board->elements().at(1).a;
+        drag(at(one.x(), one.y()), at(one.x() + 60, one.y() + 60));
+        QCOMPARE(board->elements().at(1).a, held);
+        QTest::keyClick(notes.window, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(notes.window, Qt::Key_Delete);
+        QCOMPARE(board->elements().size(), 1);
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        QTest::mouseClick(notes.window, Qt::RightButton, {}, at(one.x(), one.y()));
+        QTRY_VERIFY(findInWindow<QObject *>(notes.pane(), "boardItemMenu")->property("opened").toBool());
+        shot("7-menu");
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(board->hasActiveFocus());
+        QTest::keyClick(notes.window, Qt::Key_L, Qt::ControlModifier);
+        QVERIFY(!board->elements().at(1).locked);
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        // Pictures live in the board's own file, and copy between boards.
+        QImage photo(300, 200, QImage::Format_RGB32);
+        photo.fill(QColor("#4477aa"));
+        QGuiApplication::clipboard()->setImage(photo);
+        QTest::keyClick(notes.window, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(board->elements().last().type, "image");
+        QTest::keyClick(notes.window, Qt::Key_C, Qt::ControlModifier);
+        QTest::keyClick(notes.window, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(board->elements().last().image, board->elements().at(board->elements().size() - 2).image);
+        QTest::keyClick(notes.window, Qt::Key_Delete);
+        QTest::keyClick(notes.window, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QVERIFY(QGuiApplication::clipboard()->image().width() > 300);
+        QGuiApplication::clipboard()->clear();
+        // A card for another note.
+        press("boardInsert");
+        QTRY_VERIFY(findInWindow<QObject *>(notes.pane(), "boardInsertMenu")->property("opened").toBool());
+        shot("8-insert");
+        QTest::keyClick(notes.window, Qt::Key_Down);
+        QTest::keyClick(notes.window, Qt::Key_Down);
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        auto *search = findInWindow<QQuickItem *>(notes.pane(), "boardNoteSearch");
+        QTRY_VERIFY(search && search->hasActiveFocus());
+        for (const char c : QByteArray("field")) QTest::keyClick(notes.window, c);
+        QTest::qWait(300);
+        shot("9-notes");
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(board->elements().last().type, "link");
+        QCOMPARE(board->elements().last().text, "Field notes");
+        QTRY_VERIFY(board->hasActiveFocus());
+        QTest::keyClick(notes.window, Qt::Key_0, Qt::ControlModifier);
+        shot("10-all");
+        QTest::keyClick(notes.window, Qt::Key_Question);
+        QTRY_VERIFY(findInWindow<QObject *>(notes.pane(), "boardKeys")->property("opened").toBool());
+        shot("11-keys");
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(board->hasActiveFocus());
+        // The bars stay whole in a narrow pane.
+        notes.window->resize(440, 820);
+        QTRY_VERIFY2(board->width() < 500, qPrintable(QString::number(board->width())));
+        for (const char *name : {"boardTools", "boardOptions", "boardHistory"}) {
+            auto *bar = findInWindow<QQuickItem *>(notes.pane(), name);
+            QTRY_VERIFY2(bar->isVisible() && bar->x() >= 0 && bar->x() + bar->width() <= board->width(), name);
+        }
+        shot("13-narrow");
+        // The longest bar there is, a shape's.
+        QTest::keyClick(notes.window, Qt::Key_R);
+        drag(at(40, 520), at(140, 600));
+        QCOMPARE(board->picked()["kind"].toString(), "shape");
+        auto *bar = findInWindow<QQuickItem *>(notes.pane(), "boardOptions");
+        QTRY_VERIFY(bar->isVisible() && bar->x() >= 0 && bar->x() + bar->width() <= std::min(420.0, board->width()));
+        QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+        const auto &link = board->elements().last();
+        board->fit();
+        const auto middle = board->toView((link.a + link.b) / 2);
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, at(middle.x(), middle.y()));
+        QCOMPARE(board->picked()["kind"].toString(), "link");
+        notes.window->resize(1280, 820);
+        QTRY_VERIFY(board->width() > 900);
+        // Everything comes back from the file, which any program can show.
+        QVERIFY(board->save());
+        QImageReader picture(board->path());
+        const auto shown = picture.read();
+        QVERIFY(!shown.isNull());
+        if (qEnvironmentVariableIsSet("CORVUS_BOARD_SHOTS")) shown.save(qEnvironmentVariable("CORVUS_BOARD_SHOTS") + "/12-file.png");
+        BoardItem again;
+        again.setPath(board->path());
+        QCOMPARE(again.elements().size(), board->elements().size());
+        QVERIFY(again.elements().at(6).dash && again.elements().at(6).bend == 1);
+        QCOMPARE(again.elements().at(6).text, "then");
+        // Opening the card leaves the board for its note.
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_VERIFY(!notes.pane()->property("boardOpen").toBool());
+        QTRY_VERIFY(notes.currentPath().endsWith("Field notes.md"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void keepsABoardSafe() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(BoardItem::create(dir.path(), "", "Safe"));
+        QQuickWindow window;
+        window.resize(800, 600);
+        const auto open = [&](BoardItem &board) {
+            board.setParentItem(window.contentItem());
+            board.setSize({800, 600});
+            board.setEditable(true);
+            board.setPath(path);
+        };
+        BoardItem a;
+        open(a);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        a.forceActiveFocus();
+        const auto drag = [&](QPoint from, QPoint to) {
+            QTest::mousePress(&window, Qt::LeftButton, {}, from);
+            QTest::mouseMove(&window, to);
+            QTest::mouseRelease(&window, Qt::LeftButton, {}, to);
+        };
+        a.setTool("rect");
+        drag({100, 100}, {200, 200});
+        QCOMPARE(a.elements().size(), 1);
+        // Locking half way through a resize must not pull the shape away.
+        QTest::mousePress(&window, Qt::LeftButton, {}, {206, 206});
+        QTest::keyClick(&window, Qt::Key_L, Qt::ControlModifier);
+        QTest::keyClick(&window, Qt::Key_Delete);
+        QTest::mouseMove(&window, {260, 260});
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, {260, 260});
+        QCOMPARE(a.elements().size(), 1);
+        QVERIFY(!a.elements().at(0).locked && a.elements().at(0).b.x() > a.elements().at(0).a.x() + 120);
+        // A stroke that is given up never reaches the file.
+        a.setTool("marker");
+        QTest::mousePress(&window, Qt::LeftButton, {}, {400, 400});
+        QTest::mouseMove(&window, {460, 420});
+        QTest::qWait(700);
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, {460, 420});
+        QTest::qWait(700);
+        {
+            BoardItem saved;
+            saved.setPath(path);
+            QCOMPARE(saved.elements().size(), 1);
+        }
+        // Order: nothing to undo when nothing moved, and a locked shape stays.
+        a.setTool("rect");
+        drag({300, 100}, {400, 200});
+        QCOMPARE(a.elements().size(), 2);
+        a.arrange(true);
+        a.undo();
+        QCOMPARE(a.elements().size(), 1);
+        a.redo();
+        a.selectAll();
+        a.toggleLock();
+        const int first = a.elements().at(0).id;
+        QTest::mouseClick(&window, Qt::RightButton, {}, {150, 150});
+        QCOMPARE(a.selected(), 1);
+        a.arrange(true);
+        QCOMPARE(a.elements().at(0).id, first);
+        a.toggleLock();
+        // Writing in one of a group keeps the group picked.
+        a.undo();
+        a.undo();
+        a.selectAll();
+        a.toggleGroup();
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QTest::mouseDClick(&window, Qt::LeftButton, {}, {150, 150});
+        const double tall = a.elements().at(0).b.y() - a.elements().at(0).a.y();
+        a.commitText(QString("many words ").repeated(12));
+        QCOMPARE(a.selected(), 2);
+        // The words fit, also once they are larger.
+        a.toggleGroup();
+        const double written = a.elements().at(0).b.y() - a.elements().at(0).a.y();
+        QVERIFY(written > tall);
+        a.setWordSize(2);
+        QVERIFY(a.elements().at(0).b.y() - a.elements().at(0).a.y() > written);
+        // A second view's changes are not undone from the first.
+        QVERIFY(a.save());
+        {
+            BoardItem b;
+            open(b);
+            b.selectAll();
+            b.duplicate();
+            QCOMPARE(b.elements().size(), 4);
+            QVERIFY(b.save());
+        }
+        QCOMPARE(a.elements().size(), 4);
+        a.undo();
+        QCOMPARE(a.elements().size(), 4);
+        // A file cut off inside its picture is left as it is.
+        QImage photo(200, 200, QImage::Format_RGB32);
+        photo.fill(Qt::red);
+        QVERIFY(photo.save(dir.filePath("photo.png")));
+        QVERIFY(a.addPictures({QUrl::fromLocalFile(dir.filePath("photo.png"))}, {400, 300}));
+        QVERIFY(a.save());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto whole = file.readAll();
+        const auto cut = whole.left(whole.indexOf("base64,") + 60);
+        QVERIFY(whole.contains("base64,"));
+        const auto broken = dir.filePath("Cut.board.svg");
+        writeFile(broken, cut);
+        BoardItem c;
+        c.setEditable(true);
+        c.setPath(broken);
+        QCOMPARE(c.status(), "damaged");
+    }
+
     void neverOverwritesAForeignBoard() {
         QTemporaryDir dir;
         const auto path = dir.filePath("Other.board.svg");

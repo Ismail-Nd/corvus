@@ -156,6 +156,7 @@ Item {
             ui: win.ui
             host: win.hostWindow
             path: win.boardPath
+            pane: win
             onClosed: { win.boardPath = ""; win.focusEditor(); }
         }
     }

@@ -132,6 +132,7 @@ Item {
                         }
                         fontFamily: embeds.ui.uiFont
                         inks: embeds.ui.boardInks
+                        paper: card.color
                     }
                     Text {
                         anchors.centerIn: parent
