@@ -273,6 +273,13 @@ void BlockDecorations::scheduleSpacing() {
     m_spacing.start(0);
 }
 
+void BlockDecorations::settleSpacing() {
+    // An undo has put the old spacing back itself.
+    if (!m_doc || !m_spacing.isActive() || m_doc->isRedoAvailable()) return;
+    m_spacing.stop();
+    applySpacing();
+}
+
 void BlockDecorations::applySpacing() {
     if (!m_doc || m_applyingSpacing)
         return;
@@ -291,6 +298,7 @@ void BlockDecorations::applySpacing() {
     struct Spacing { qreal top, bottom, left; };
     QList<std::pair<QTextBlock, Spacing>> changes;
     bool previousBlank = false;
+    int blanks = 0;
     bool firstContent = true;
     for (QTextBlock block = m_doc->begin(); block.isValid(); block = block.next()) {
         Spacing want{0, 0, 0};
@@ -301,8 +309,14 @@ void BlockDecorations::applySpacing() {
         if (live) {
             want.bottom = floor;
             if (blank) {
-                // One blank line is the paragraph gap; more add next to nothing.
-                want.top = previousBlank ? -(line - 0.2 * base) : -(line - paragraphGap);
+                // The first blank line of a run is the paragraph gap, and so
+                // is the last of three or more with text below it. The others
+                // are lines to write on: each stands where its first letter
+                // will, so the caret does not move when typing starts there.
+                const QTextBlock next = block.next();
+                const bool ends = next.isValid() && !next.text().trimmed().isEmpty();
+                const bool gap = previousBlank ? ends && blanks > 1 : next.isValid() && !firstContent;
+                want.top = gap ? -(line - paragraphGap) : 0;
             } else if (!fenced) {
                 const auto marker = heading.match(text);
                 if (marker.hasMatch()) {
@@ -321,6 +335,7 @@ void BlockDecorations::applySpacing() {
         if (!blank)
             firstContent = false;
         previousBlank = blank;
+        blanks = blank ? blanks + 1 : 0;
         const QTextBlockFormat format = block.blockFormat();
         if (!qFuzzyCompare(format.topMargin() + 1, want.top + 1)
                 || !qFuzzyCompare(format.bottomMargin() + 1, want.bottom + 1)

@@ -1,4 +1,5 @@
 #include "homestats.h"
+#include <QStyleHints>
 #include <QImageReader>
 #include <QPainter>
 #include <QPdfWriter>
@@ -4215,9 +4216,10 @@ private slots:
         QVERIFY(sizeOf(5) > body);
 
         // Spacing is block margins: a blank line closes to the paragraph gap,
-        // a second one nearly vanishes, and a heading gets room above.
+        // a second one is a line to write on, and a heading gets room above.
         QTRY_VERIFY(block(1).blockFormat().topMargin() < 0);
-        QVERIFY(block(4).blockFormat().topMargin() < block(3).blockFormat().topMargin());
+        QVERIFY(block(3).blockFormat().topMargin() < 0);
+        QCOMPARE(block(4).blockFormat().topMargin(), 0);
         QVERIFY(block(5).blockFormat().topMargin() > 0);
         QCOMPARE(doc->availableUndoSteps(), 0);
 
@@ -6205,6 +6207,105 @@ private slots:
         cursor.removeSelectedText();
         QTRY_COMPARE(document.findBlockByNumber(6).userState(), int(MarkdownHighlighter::Prose));
         QCOMPARE(hiddenIn(6), 2);
+    }
+
+    // Typing, clicking and undo leave the caret where the eye expects it.
+    void keepsTheCaretSteady() {
+        QTemporaryDir vault;
+        const QString path = vault.filePath("steady.md");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("# Title\n\nFirst words here.\n\nSome **bold words** and "
+                   "[a link](https://example.com/a/rather/long/path/that/wraps/the/line/when/shown/in/full) then a tail.\n\n"
+                   "- [x] task two\n\nLast words.\n" + QByteArray("\nfiller paragraph words\n").repeated(40));
+        file.close();
+        NotesWindow notes(vault.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        auto *flick = findInWindow<QQuickItem *>(notes.pane(), "editorScroll");
+        QVERIFY(flick);
+        const QString text = editor->property("text").toString();
+        const auto caret = [&] { return editor->property("cursorPosition").toInt(); };
+        const auto rect = [&] { return editor->property("cursorRectangle").toRectF(); };
+        const auto put = [&](int position) { editor->setProperty("cursorPosition", position); QTest::qWait(60); };
+        const auto pointAt = [&](int position) {
+            QRectF r;
+            QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, r), Q_ARG(int, position));
+            return editor->mapToScene(QPointF(r.x() + 1, r.center().y())).toPoint();
+        };
+        // Sent straight in, so what is read is what the next frame would show.
+        const auto press = [&](int key, const QString &typed) {
+            QKeyEvent event(QEvent::KeyPress, key, {}, typed);
+            QCoreApplication::sendEvent(notes.window, &event);
+        };
+
+        // A click on a line that hides its markers selects nothing, and a
+        // double click takes the word under it.
+        put(0);
+        for (const char *word : {"words**", "link]", "two"}) {
+            put(text.indexOf("filler") + 3);
+            QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+            const int target = text.indexOf(word) + 1;
+            const QPoint point = pointAt(target);
+            QTest::mousePress(notes.window, Qt::LeftButton, {}, point);
+            QTest::mouseMove(notes.window, point + QPoint(1, 0));
+            QTest::mouseRelease(notes.window, Qt::LeftButton, {}, point + QPoint(1, 0));
+            QCOMPARE(caret(), target);
+            QCOMPARE(editor->property("selectedText").toString(), QString());
+            put(text.indexOf("filler") + 3);
+            QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+            QTest::mouseDClick(notes.window, Qt::LeftButton, {}, pointAt(target));
+            QCOMPARE(editor->property("selectedText").toString(), QString(word).remove(QRegularExpression("\\W")));
+        }
+
+        // Nor does a click near the bottom edge move the page under it, even
+        // as the long link above folds up again.
+        put(text.indexOf("a link") + 1);
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+        flick->setProperty("contentY", 200);
+        const QPoint low(editor->mapToScene(QPointF(60, 0)).toPoint().x(), notes.window->height() - 100);
+        QTest::mousePress(notes.window, Qt::LeftButton, {}, low);
+        const qreal shown = editor->mapToScene(rect().topLeft()).y();
+        QVERIFY(qAbs(shown - low.y()) < 40);
+        QTest::mouseMove(notes.window, low + QPoint(1, 0));
+        QTest::mouseRelease(notes.window, Qt::LeftButton, {}, low);
+        QTest::qWait(60);
+        QVERIFY(qAbs(editor->mapToScene(rect().topLeft()).y() - shown) <= 1);
+        QCOMPARE(editor->property("selectedText").toString(), QString());
+
+        // The line Return opens is where the first letter lands.
+        const int end = text.indexOf("here.") + 5;
+        put(end);
+        for (int returns : {1, 2}) {
+            for (int i = 0; i < returns; ++i) press(Qt::Key_Return, "\r");
+            const qreal y = rect().y();
+            QTest::qWait(60);
+            QCOMPARE(rect().y(), y);
+            press(Qt::Key_X, "x");
+            QCOMPARE(rect().y(), y);
+            QTest::qWait(60);
+            QCOMPARE(rect().y(), y);
+        }
+        // A heading's caret is full height before its title has a letter.
+        press(Qt::Key_Return, "\r");
+        press(Qt::Key_NumberSign, "#");
+        press(Qt::Key_Space, " ");
+        const QRectF empty = rect();
+        press(Qt::Key_H, "h");
+        QCOMPARE(rect().height(), empty.height());
+        QCOMPARE(rect().y(), empty.y());
+        QVERIFY(empty.height() > 10);
+
+        // Undo goes back to the edit, not to the top of the note.
+        while (editor->property("text").toString() != text) {
+            const QString before = editor->property("text").toString();
+            QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
+            QVERIFY(editor->property("text").toString() != before);
+            QVERIFY(caret() >= end);
+        }
+        QCOMPARE(caret(), end);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
     void showsMarkersAroundTheCaret() {

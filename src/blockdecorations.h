@@ -22,6 +22,7 @@ public:
     Q_INVOKABLE void copyCode(int position) const;
     // Called when the editor's font changes, since margins follow its size.
     Q_INVOKABLE void scheduleSpacing();
+    Q_INVOKABLE void settleSpacing();
     QString mode() const { return m_mode; }
     int caret() const { return m_caret; }
     QPoint location() const { return m_location; }

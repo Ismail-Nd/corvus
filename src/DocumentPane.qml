@@ -561,12 +561,16 @@ Item {
     // typed character Qt keeps it as an undo step of its own that changes no
     // text. Undo and redo pass over such steps, so one press is one edit.
     function undoEdit() {
-        let before = editor.getText(0, editor.length);
+        const before = editor.getText(0, editor.length);
+        const scroll = editorFlick.contentY;
         editor.undo();
         while (editor.canUndo && editor.getText(0, editor.length) === before)
             editor.undo();
+        keepCaretAtChange(before, scroll);
     }
     function redoEdit() {
+        const start = editor.getText(0, editor.length);
+        const scroll = editorFlick.contentY;
         editor.redo();
         // The spacing that followed this edit comes back with it.
         while (editor.canRedo) {
@@ -577,6 +581,23 @@ Item {
                 break;
             }
         }
+        keepCaretAtChange(start, scroll);
+    }
+    // The spacing pass shares the edit's undo step, and Qt may then leave the
+    // caret at the top of the note. Bring it back to what changed.
+    function keepCaretAtChange(before, scroll) {
+        const after = editor.getText(0, editor.length);
+        if (after === before) return;
+        const most = Math.min(before.length, after.length);
+        let head = 0, tail = 0;
+        while (head < most && before[head] === after[head]) ++head;
+        while (tail < most && before[before.length - 1 - tail] === after[after.length - 1 - tail]) ++tail;
+        const from = Math.min(head, after.length - tail), to = Math.max(head, after.length - tail);
+        if (editor.cursorPosition < from || editor.cursorPosition > to) {
+            editor.cursorPosition = from;
+            editorFlick.scrollTo(editorFlick.clampContentY(scroll));
+        }
+        editorFlick.ensureCursorVisible();
     }
 
     function insertBlock(id) {
@@ -1172,10 +1193,14 @@ Item {
             // Keep the editing caret within the viewport so writing past the
             // bottom edge scrolls the page along with the text.
             function ensureCursorVisible() {
-                var margin = win.editorFontPixelSize * 2;
+                // The page stays still under the pointer: a click puts the caret
+                // where it can be seen, and only a drag past an edge scrolls.
+                if (pointer.active && editor.selectionStart === editor.selectionEnd) return;
+                var still = pointer.active || (editor.placedByPointer && !win.typewriter);
+                var margin = still ? 0 : win.editorFontPixelSize * 2;
                 // The floating dock sits over the bottom of the page, so
                 // keep the caret clear of it as well.
-                var bottomMargin = Math.max(margin, win.ui.dockHeight + win.ui.gap16 * 2);
+                var bottomMargin = still ? 0 : Math.max(margin, win.ui.dockHeight + win.ui.gap16 * 2);
                 var cursorTop = editor.y + editor.cursorRectangle.y;
                 var cursorBottom = cursorTop + editor.cursorRectangle.height;
                 var maxContentY = Math.max(0, contentHeight - height);
@@ -1201,7 +1226,7 @@ Item {
                 property FrontmatterWriter frontmatter: FrontmatterWriter { id: yaml }
                 readonly property real foldedHeight: win.bodyStart ? frontmatter.bodyTop : 0
                 objectName: "blockDecorations"
-                caret: editor.cursorPosition
+                caret: editor.shownCaret
                 mode: win.viewMode
                 viewport: Qt.rect(0, editorFlick.contentY - editor.y, editor.width, editorFlick.height)
             }
@@ -1505,6 +1530,32 @@ Item {
                     color: editor.readOnly ? "transparent" : win.textColor
                 }
                 onCursorRectangleChanged: editorFlick.ensureCursorVisible()
+
+                // The caret whose line shows its markers. It waits for the
+                // mouse button: markers appearing mid-click slide the text
+                // under the pointer, which then selects what it never crossed.
+                property int shownCaret: 0
+                property bool placedByPointer: false
+                property int clickedPosition: -1
+                function showCaret() {
+                    if (pointer.active) return;
+                    shownCaret = cursorPosition;
+                    backend.setCaretPosition(cursorPosition);
+                }
+                PointHandler {
+                    id: pointer
+                    acceptedButtons: Qt.LeftButton
+                    onActiveChanged: {
+                        if (active) { editor.placedByPointer = true; return; }
+                        // The line left behind may fold up; the clicked one stays put.
+                        const before = editor.positionToRectangle(editor.cursorPosition).y;
+                        editor.showCaret();
+                        const moved = editor.positionToRectangle(editor.cursorPosition).y - before;
+                        if (moved && !win.typewriter)
+                            editorFlick.scrollTo(editorFlick.clampContentY(editorFlick.contentY + moved));
+                        editorFlick.ensureCursorVisible();
+                    }
+                }
                 function skipHeader() {
                     if (!win.bodyStart || selectionStart >= win.bodyStart || win.bodyStart > length) return;
                     if (selectionEnd <= win.bodyStart) cursorPosition = win.bodyStart;
@@ -1514,7 +1565,7 @@ Item {
                 onSelectionStartChanged: skipHeader()
                 onCursorPositionChanged: {
                     if (cursorPosition < win.bodyStart) skipHeader();
-                    backend.setCaretPosition(cursorPosition);
+                    showCaret();
                     if (win.popoverKind !== "") Qt.callLater(win.refreshPopover);
                 }
                 onFontChanged: {
@@ -1805,6 +1856,7 @@ Item {
                         event.accepted = true;
                 }
                 Keys.onPressed: function(event) {
+                    placedByPointer = false;
                     if (selectionBar.visible && event.key === Qt.Key_Escape) {
                         selectionBar.settled = false;
                         event.accepted = true;
@@ -1930,6 +1982,9 @@ Item {
                     if (win.searchUpdating)
                         return;
                     var contentChanged = backend.editorTextChanged();
+                    if (contentChanged) placedByPointer = false;
+                    // Before the next frame, or the new line shows out of place.
+                    decorations.settleSpacing();
                     if (win.searchOpen && contentChanged)
                         win.updateSearch(false);
                 }
@@ -2029,6 +2084,14 @@ Item {
                         const pdf = win.viewMode === "live" ? win.pdfAt(position) : null;
                         if (pdf) { win.hostWindow.openPdf(pdf); return; }
                         backend.toggleTask(position, true);
+                        if (tapCount === 1) editor.clickedPosition = editor.selectionStart === editor.selectionEnd ? editor.cursorPosition : -1;
+                    }
+                    // The first click may have moved the text by showing its
+                    // markers; the word is still the one that was clicked.
+                    onDoubleTapped: {
+                        if (tapCount !== 2 || editor.clickedPosition < 0) return;
+                        editor.cursorPosition = editor.clickedPosition;
+                        editor.selectWord();
                     }
                 }
 

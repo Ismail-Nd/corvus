@@ -469,6 +469,18 @@ void MarkdownHighlighter::highlightMarkers(const QString &text) {
             }
             setFormat(0, prefix, caretInCurrentBlock() ? marker : m_hiddenMarkerFormat);
             setFormat(prefix, heading.capturedLength(3), title);
+            // The caret is as tall as the character before it. Until the
+            // title has one, that is the prefix's space: full size, no width.
+            if (rendered() && caretInCurrentBlock() && heading.capturedLength(3) == 0
+                    && m_caret.positionInBlock() >= prefix) {
+                QFont font = document()->defaultFont();
+                font.setPixelSize(title.intProperty(QTextFormat::FontPixelSize));
+                font.setWeight(QFont::DemiBold);
+                auto space = title;
+                space.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+                space.setFontLetterSpacing(-QFontMetricsF(font).horizontalAdvance(text.at(prefix - 1)));
+                setFormat(prefix - 1, 1, space);
+            }
             return;
         }
     }
