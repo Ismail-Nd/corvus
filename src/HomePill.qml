@@ -22,7 +22,7 @@ AbstractButton {
         OutlineIcon {
             visible: !!pill.symbol
             name: pill.symbol; color: label.color
-            implicitWidth: pill.ui.s(15); implicitHeight: implicitWidth
+            implicitWidth: pill.ui.iconSize; implicitHeight: implicitWidth
         }
         Text {
             id: label

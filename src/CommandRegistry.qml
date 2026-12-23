@@ -98,6 +98,11 @@ Item {
           enabled: hasFolder && library && library.noteCount > 0, run: function() { registry.library.openRandomNote(); } },
         { id: "unique-note", group: "note", icon: "clock", title: qsTr("Create unique note"), keys: [], owner: "registry",
           enabled: hasFolder && library !== null, run: function() { registry.library.createUniqueNote(); } },
+        // A board has bars of its own that F6 goes to.
+        { id: "next-area", group: "navigation", icon: "tab-next", title: qsTr("Go to next area"), keys: ["F6"], owner: "registry",
+          enabled: hasHost && !(hasPane && host.activePane.boardPath), run: function() { registry.host.cycleArea(1); } },
+        { id: "previous-area", group: "navigation", icon: "tab-previous", title: qsTr("Go to previous area"), keys: ["Shift+F6"], owner: "registry",
+          enabled: hasHost && !(hasPane && host.activePane.boardPath), run: function() { registry.host.cycleArea(-1); } },
         { id: "back", group: "navigation", icon: "tab-previous", title: qsTr("Go back"), keys: ["Alt+Left"], owner: "main" },
         { id: "forward", group: "navigation", icon: "tab-next", title: qsTr("Go forward"), keys: ["Alt+Right"], owner: "main" },
         { id: "new-tab", group: "navigation", icon: "plus", title: qsTr("New tab"), keys: ["Ctrl+N"], owner: "pane" },

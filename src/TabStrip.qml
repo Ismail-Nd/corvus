@@ -126,8 +126,8 @@ Rectangle {
                         visible: paneId === strip.paneIndex
                         x: strip.offset(position)
                         width: strip.pane.stacked ? (folded ? strip.step : strip.ui.s(156)) - strip.ui.gap4 : strip.tabWidth
-                        Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                        Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        Behavior on x { NumberAnimation { duration: strip.ui.ms(160); easing.type: Easing.OutCubic } }
+                        Behavior on width { NumberAnimation { duration: strip.ui.ms(160); easing.type: Easing.OutCubic } }
                         clip: true
                         ToolTip.visible: folded && hovered
                         ToolTip.text: tab.tabTitle
@@ -135,12 +135,37 @@ Rectangle {
                         height: tabRow.height
                         Accessible.role: Accessible.PageTab
                         Accessible.name: strip.tabLabel(tab.document, tab.tabTitle)
+                        Accessible.description: tab.dirty ? qsTr("Unsaved changes") : tab.pinned ? qsTr("Pinned") : ""
+                        Accessible.selectable: true
+                        Accessible.selected: active
+                        Accessible.onPressAction: choose()
+                        // One stop for Tab; the arrows go along the strip.
+                        activeFocusOnTab: active || activeFocus
+                        function choose() { strip.workspace.activeIndex = index; strip.host.focusEditor(); }
+                        function neighbour(delta) {
+                            const next = tabs.itemAt(strip.pane.tabs[position + delta]);
+                            if (next) next.forceActiveFocus(Qt.TabFocusReason);
+                        }
+                        Keys.onPressed: event => {
+                            const forward = strip.rightToLeft ? Qt.Key_Left : Qt.Key_Right;
+                            const back = strip.rightToLeft ? Qt.Key_Right : Qt.Key_Left;
+                            if (event.modifiers === Qt.NoModifier && event.key === forward) neighbour(1);
+                            else if (event.modifiers === Qt.NoModifier && event.key === back) neighbour(-1);
+                            else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) choose();
+                            else if (event.key === Qt.Key_Delete) { if (!pinned) strip.closeTab(index); }
+                            else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier))
+                                contextMenu.popup(tab, 0, height);
+                            else return;
+                            event.accepted = true;
+                        }
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width
                             height: strip.ui.pillHeight
                             radius: height / 2
                             color: tab.active ? strip.ui.selected : tab.hovered ? strip.ui.hover : "transparent"
+                            border.width: tab.activeFocus ? 2 : 0
+                            border.color: strip.ui.accent
                         }
                         MouseArea {
                             id: tabMouse
@@ -160,7 +185,7 @@ Rectangle {
                             onClicked: function(event) {
                                 if (event.button === Qt.RightButton) contextMenu.popup();
                                 else if (event.button === Qt.MiddleButton) { if (!tab.pinned) strip.closeTab(tab.index); }
-                                else { strip.workspace.activeIndex = tab.index; strip.host.focusEditor(); }
+                                else tab.choose();
                             }
                         }
                         Rectangle {

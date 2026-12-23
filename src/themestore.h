@@ -18,6 +18,9 @@ class ThemeStore : public QObject {
     Q_PROPERTY(QString sidebarStyle READ sidebarStyle NOTIFY changed)
     Q_PROPERTY(int interfaceSize READ interfaceSize NOTIFY changed)
     Q_PROPERTY(int transparency READ transparency NOTIFY changed)
+    Q_PROPERTY(int iconSize READ iconSize NOTIFY changed)
+    Q_PROPERTY(bool contrast READ contrast NOTIFY changed)
+    Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY changed)
     Q_PROPERTY(bool grain READ grain NOTIFY changed)
     Q_PROPERTY(int hue READ hue NOTIFY changed)
     Q_PROPERTY(int saturation READ saturation NOTIFY changed)
@@ -37,6 +40,9 @@ public:
     QString sidebarStyle() const { return m_values.value("sidebarStyle", "classic").toString(); }
     int interfaceSize() const { return m_values.value("interfaceSize", 100).toInt(); }
     int transparency() const { return m_values.value("transparency").toInt(); }
+    int iconSize() const { return m_values.value("iconSize", 100).toInt(); }
+    bool contrast() const { return m_values.value("contrast").toBool(); }
+    bool reduceMotion() const { return m_values.value("reduceMotion").toBool(); }
     bool grain() const { return m_values.value("grain").toBool(); }
     int swatch() const { return m_values.value("swatch").toInt(); }
     int hue() const;

@@ -20,6 +20,30 @@ HomeCard {
         readonly property real step: Math.max(1, (width - margin) / 53)
         readonly property real pitch: Math.min(card.ui.s(15), step)
         height: card.ui.s(20) + pitch * 7
+        // A year of days is one stop: the arrows go by day and by week.
+        property int cursor: -1
+        readonly property int last: {
+            const days = card.stats.days || []
+            let i = days.length - 1
+            while (i > 0 && days[i].future) --i
+            return i
+        }
+        activeFocusOnTab: last >= 0 || activeFocus
+        Accessible.role: Accessible.List
+        Accessible.name: card.heading
+        onActiveFocusChanged: if (activeFocus) go(cursor < 0 ? last : cursor)
+        function go(to) {
+            cursor = Math.max(0, Math.min(last, to))
+            const cell = cells.itemAt(cursor)
+            if (cell) Accessible.announce(cell.words)
+        }
+        Keys.onPressed: event => {
+            const by = { [Qt.Key_Left]: -7, [Qt.Key_Right]: 7, [Qt.Key_Up]: -1, [Qt.Key_Down]: 1 }[event.key]
+            if (by) go(cursor + by)
+            else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) cells.itemAt(cursor).open()
+            else return
+            event.accepted = true
+        }
         Repeater {
             model: [1, 3, 5]
             Caption {
@@ -30,6 +54,7 @@ HomeCard {
             }
         }
         Repeater {
+            id: cells
             model: card.stats.days || []
             Rectangle {
                 id: cell
@@ -41,7 +66,14 @@ HomeCard {
                 radius: Math.min(width / 4, card.ui.s(3))
                 color: modelData.level ? card.ui.withAlpha(card.ui.accent, [.0,.28,.51,.75,1][modelData.level]) : card.ui.chip
                 opacity: modelData.future ? .25 : 1
-                border.width: hover.hovered ? 1 : 0
+                readonly property bool keyed: chart.activeFocus && chart.cursor === index
+                readonly property string words: qsTr("%n words", "", modelData.words) + " · " + qsTr("%n notes edited", "", modelData.edits)
+                                                + " · " + Qt.formatDate(modelData.date, "ddd d MMM")
+                Accessible.role: Accessible.ListItem
+                Accessible.name: words
+                Accessible.focused: keyed
+                Accessible.onPressAction: open()
+                border.width: keyed ? 2 : hover.hovered ? 1 : 0
                 border.color: card.ui.text
                 Caption {
                     visible: cell.modelData.date.getDate() === 1 && !cell.modelData.future
@@ -50,22 +82,23 @@ HomeCard {
                     text: Qt.formatDate(cell.modelData.date, "MMM")
                 }
                 HoverHandler { id: hover; enabled: !cell.modelData.future; cursorShape: Qt.PointingHandCursor }
-                ToolTip.visible: hover.hovered
-                ToolTip.text: qsTr("%n words", "", modelData.words) + " · " + qsTr("%n notes edited", "", modelData.edits)
-                              + " · " + Qt.formatDate(modelData.date, "ddd d MMM")
+                ToolTip.visible: hover.hovered || keyed
+                ToolTip.text: words
                 TapHandler {
                     enabled: !cell.modelData.future
-                    onTapped: {
-                        const day = cell.modelData.iso
-                        const path = card.home.library.existingDaily(day)
-                        if (path) card.home.library.openNote(path)
-                        else {
-                            edits.rows = card.home.worker.edits(day)
-                            const pos = cell.mapToItem(card, 0, cell.height)
-                            edits.x = Math.max(0, Math.min(pos.x, card.width - edits.width))
-                            edits.y = pos.y
-                            edits.open()
-                        }
+                    onTapped: cell.open()
+                }
+                function open() {
+                    if (modelData.future) return
+                    const day = modelData.iso
+                    const path = card.home.library.existingDaily(day)
+                    if (path) card.home.library.openNote(path)
+                    else {
+                        edits.rows = card.home.worker.edits(day)
+                        const pos = mapToItem(card, 0, height)
+                        edits.x = Math.max(0, Math.min(pos.x, card.width - edits.width))
+                        edits.y = pos.y
+                        edits.open()
                     }
                 }
             }

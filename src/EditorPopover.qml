@@ -81,6 +81,13 @@ Popup {
                 required property var modelData
                 required property int index
                 readonly property bool current: index === popover.currentIndex
+                Accessible.role: Accessible.ListItem
+                Accessible.name: modelData.title || ""
+                Accessible.description: modelData.detail || ""
+                Accessible.selectable: true
+                Accessible.selected: current
+                Accessible.onPressAction: popover.picked(index)
+                onCurrentChanged: if (current && popover.opened) Accessible.announce(Accessible.name)
                 readonly property bool hasLabel: popover.labelled(index)
                 width: ListView.view.width
                 height: popover.rowHeight + (hasLabel ? popover.labelHeight : 0)
@@ -126,7 +133,7 @@ Popup {
                             anchors.centerIn: parent
                             name: row.modelData.icon || ""
                             color: row.current ? popover.ui.selectionText : popover.ui.icon
-                            width: popover.ui.s(16)
+                            width: popover.ui.iconSize
                             height: width
                         }
                     }

@@ -66,13 +66,13 @@ Flow {
                 spacing: chips.ui.gap6
                 OutlineIcon {
                     name: "file"
-                    width: chips.ui.small
+                    width: chips.ui.smallIconSize
                     height: width
                     anchors.verticalCenter: parent.verticalCenter
                     color: chips.ui.muted
                 }
                 Text {
-                    width: Math.min(implicitWidth, Math.max(0, chips.width - chips.ui.gap16 - chips.ui.small - chips.ui.gap6))
+                    width: Math.min(implicitWidth, Math.max(0, chips.width - chips.ui.gap16 - chips.ui.smallIconSize - chips.ui.gap6))
                     height: sourceChip.height
                     text: sourceChip.text
                     textFormat: Text.PlainText

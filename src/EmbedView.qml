@@ -149,6 +149,10 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Drawing board")
+                        Accessible.description: picture.summary()
+                        Accessible.onPressAction: clicked(null)
                         onClicked: {
                             if (picture.status === "" || picture.status === "empty") embeds.pane.openBoard(picture.path)
                             else if (!embeds.reading) embeds.pane.jumpTo(card.modelData.start + 1)
@@ -236,6 +240,20 @@ Item {
                 id: open
                 visible: !card.board
                 objectName: "openEmbed"
+                activeFocusOnTab: embeds.reading || activeFocus
+                Accessible.role: Accessible.Button
+                Accessible.name: card.note.missing ? qsTr("Create %1").arg(title.text) : qsTr("Open %1").arg(title.text)
+                Accessible.onPressAction: clicked(null)
+                Keys.onReturnPressed: clicked(null)
+                Keys.onEnterPressed: clicked(null)
+                Rectangle {
+                    anchors.fill: parent
+                    visible: parent.activeFocus
+                    color: "transparent"
+                    radius: card.radius
+                    border.width: 2
+                    border.color: embeds.ui.accent
+                }
                 width: parent.width
                 height: title.y + title.height + embeds.ui.gap6
                 hoverEnabled: true
@@ -282,6 +300,15 @@ Item {
             }
             Text {
                 objectName: "expandEmbed"
+                activeFocusOnTab: embeds.reading || activeFocus
+                font.underline: activeFocus
+                Accessible.role: Accessible.Button
+                Accessible.name: text
+                Accessible.expandable: true
+                Accessible.expanded: card.expanded
+                Accessible.onPressAction: card.expanded = !card.expanded
+                Keys.onReturnPressed: card.expanded = !card.expanded
+                Keys.onEnterPressed: card.expanded = !card.expanded
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: windowed.y + windowed.height + embeds.ui.gap4
                 visible: card.clipped

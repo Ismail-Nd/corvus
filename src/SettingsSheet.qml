@@ -1008,6 +1008,44 @@ Popup {
                     }
                 }
             }
+            GroupTitle { text: qsTr("Accessibility") }
+            AppearanceGroup {
+                SettingsRow {
+                    ui: sheet.ui
+                    label: qsTr("Icon size")
+                    SettingsSegmented {
+                        ui: sheet.ui
+                        objectName: "iconSize"
+                        value: look.prefs.iconSize
+                        options: [{ value: 100, label: qsTr("Standard") }, { value: 115, label: qsTr("Large") },
+                                  { value: 130, label: qsTr("Largest") }]
+                        onPicked: function(v) { look.prefs.set("iconSize", v); }
+                    }
+                }
+                SettingsRow {
+                    ui: sheet.ui
+                    label: qsTr("Higher contrast")
+                    description: qsTr("Stronger secondary text and clearer edges.")
+                    SettingsSwitch {
+                        ui: sheet.ui
+                        objectName: "contrast"
+                        checked: look.prefs.contrast
+                        Accessible.name: qsTr("Higher contrast")
+                        onToggled: function(on) { look.prefs.set("contrast", on); }
+                    }
+                }
+                SettingsRow {
+                    ui: sheet.ui
+                    label: qsTr("Reduce motion")
+                    SettingsSwitch {
+                        ui: sheet.ui
+                        objectName: "reduceMotion"
+                        checked: look.prefs.reduceMotion
+                        Accessible.name: qsTr("Reduce motion")
+                        onToggled: function(on) { look.prefs.set("reduceMotion", on); }
+                    }
+                }
+            }
             GroupTitle { text: qsTr("Interface") }
             AppearanceGroup {
                 Layout.bottomMargin: sheet.ui.gap16
@@ -1190,8 +1228,16 @@ Popup {
                 boundsBehavior: Flickable.StopAtBounds
                 highlightMoveDuration: 0
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                Keys.onReturnPressed: if (currentItem) currentItem.recordFirst()
-                Keys.onEnterPressed: if (currentItem) currentItem.recordFirst()
+                // Left and Right choose among the keys of a command, and past the
+                // last of them the place for one more.
+                property int cap: 0
+                onCurrentIndexChanged: cap = 0
+                Accessible.role: Accessible.List
+                Accessible.name: qsTr("Hotkeys")
+                Keys.onLeftPressed: cap = Math.max(0, cap - 1)
+                Keys.onRightPressed: if (currentItem) cap = Math.min(currentItem.modelData.keys.length, cap + 1)
+                Keys.onReturnPressed: if (currentItem) currentItem.record()
+                Keys.onEnterPressed: if (currentItem) currentItem.record()
                 Keys.onDeletePressed: if (currentItem && currentItem.overridden) sheet.store.resetKeys(currentItem.modelData.id)
                 delegate: Item {
                     id: keyRow
@@ -1202,7 +1248,14 @@ Popup {
                     readonly property bool overridden: sheet.registry.keyOverrides[modelData.id] !== undefined
                     readonly property bool recording: sheet.recordingId === modelData.id
                     readonly property bool keysHere: ListView.isCurrentItem && list.activeFocus
-                    function recordFirst() { if (editable) sheet.beginRecording(modelData.id, 0); }
+                    function record() { if (editable) sheet.beginRecording(modelData.id, list.cap); }
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: modelData.title
+                    Accessible.description: modelData.keys.map(k => sheet.clashes[sheet.normalize(k)] === true
+                        ? k + " (" + qsTr("Another command uses these keys too") + ")" : k).join(", ")
+                    Accessible.selected: ListView.isCurrentItem
+                    Accessible.onPressAction: { list.currentIndex = index; record(); }
+                    onKeysHereChanged: if (keysHere) Accessible.announce(modelData.title + ". " + Accessible.description)
                     objectName: "hotkey:" + modelData.id
                     width: list.width
                     height: sheet.ui.s(36)
@@ -1258,12 +1311,21 @@ Popup {
                                 Layout.preferredWidth: caps.implicitWidth + sheet.ui.gap8
                                 radius: sheet.ui.radiusSmall
                                 color: capHover.containsMouse && keyRow.editable ? sheet.ui.hover : "transparent"
-                                border.width: live ? 1 : 0
+                                readonly property bool keyed: keyRow.keysHere && keyRow.editable && list.cap === index
+                                border.width: live || keyed ? 1 : 0
                                 border.color: sheet.conflictId !== "" && live ? sheet.ui.danger : sheet.ui.accent
                                 Row {
                                     id: caps
                                     anchors.centerIn: parent
                                     spacing: sheet.ui.gap2
+                                    // A clash is a sign as well as a colour.
+                                    Text {
+                                        visible: capGroup.clash
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "⚠"
+                                        color: sheet.ui.danger
+                                        font.pixelSize: sheet.ui.caption
+                                    }
                                     Repeater {
                                         model: capGroup.live
                                                ? (sheet.pendingSequence !== "" ? sheet.keyParts(sheet.pendingSequence) : [qsTr("Press keys…")])
@@ -1299,6 +1361,7 @@ Popup {
                         }
                         IconButton {
                             objectName: "addKey:" + keyRow.modelData.id
+                            checkedLook: keyRow.keysHere && list.cap >= keyRow.modelData.keys.length
                             visible: keyRow.editable
                             iconName: "plus"
                             tooltip: qsTr("Add keys")

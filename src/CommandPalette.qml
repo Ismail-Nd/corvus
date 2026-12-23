@@ -598,6 +598,12 @@ Popup {
                 required property var modelData
                 required property int index
                 readonly property bool isCurrent: ListView.isCurrentItem
+                Accessible.role: Accessible.ListItem
+                Accessible.name: modelData.title || ""
+                Accessible.selectable: true
+                Accessible.selected: isCurrent
+                Accessible.onPressAction: sheet.activate(index, 0)
+                onIsCurrentChanged: if (isCurrent && sheet.opened) Accessible.announce(Accessible.name)
                 readonly property bool hasSection: (modelData.section || "") !== ""
                 readonly property bool twoLine: (modelData.kind === "note" || modelData.kind === "create")
                 readonly property color ink: isCurrent ? sheet.ui.selectionText : sheet.ui.text
@@ -650,7 +656,7 @@ Popup {
                         Layout.alignment: Qt.AlignVCenter
                         name: row.modelData.icon || "file"
                         color: row.ink
-                        opacity: !row.modelData.enabled ? 0.3 : row.isCurrent ? 1 : 0.55
+                        opacity: !row.modelData.enabled ? 0.3 : row.isCurrent ? 1 : 0.75
                     }
                     ColumnLayout {
                         Layout.fillWidth: true

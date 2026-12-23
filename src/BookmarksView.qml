@@ -107,6 +107,9 @@ ColumnLayout {
         Layout.fillHeight: true
         clip: true
         activeFocusOnTab: true
+        Accessible.role: Accessible.Tree
+        Accessible.name: qsTr("Bookmarks")
+        Keys.onPressed: event => { if (currentItem && currentItem.openMenu(event)) event.accepted = true; }
         model: view.visibleRows
         ScrollBar.vertical: ScrollBar { width: view.ui.gap6 }
         Keys.onReturnPressed: view.activate(view.visibleRows[currentIndex])

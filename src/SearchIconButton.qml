@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 
-// The find bar's previous, next and close buttons: a 14 px stroke icon at
-// 0.55, full on hover, with a tooltip naming what it does.
+// The find bar's previous, next and close buttons: an 18 px stroke icon at
+// 0.75, full on hover, with a tooltip naming what it does.
 Button {
     id: control
 
@@ -25,16 +25,19 @@ Button {
 
     background: Rectangle {
         color: "transparent"
+        radius: 4
+        border.width: control.visualFocus ? 2 : 0
+        border.color: control.iconColor
     }
 
     contentItem: Item {
         OutlineIcon {
             anchors.centerIn: parent
-            width: 14
-            height: 14
+            width: 18
+            height: 18
             name: control.iconName
             color: control.iconColor
-            opacity: !control.enabled ? 0.3 : (control.hovered || control.visualFocus) ? 1 : 0.55
+            opacity: !control.enabled ? 0.3 : (control.hovered || control.visualFocus) ? 1 : 0.75
         }
     }
 }

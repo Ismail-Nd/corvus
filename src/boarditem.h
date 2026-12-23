@@ -64,6 +64,11 @@ public:
     Q_INVOKABLE static QString locate(const QString &target, const QUrl &note, const QString &root, const QString &folder);
     // The new board's file name, or "" when it could not be written.
     Q_INVOKABLE static QString create(const QString &root, const QString &folder, const QString &name);
+    // The notes a board's cards open. Only reads the file, so any thread may ask.
+    static QStringList cardsIn(const QString &path);
+    // Points a board's cards at notes' new names, also where it is open.
+    static bool renameCards(const QString &path, const QHash<QString, QString> &names);
+    static void saveAll();
     static bool isBoard(const QString &target) { return target.endsWith(QLatin1String(".board.svg"), Qt::CaseInsensitive); }
 
     bool editable() const { return m_editable; }
@@ -119,6 +124,9 @@ public:
     // A connected copy of the selected shape: 0 right, 1 below, 2 left, 3 above.
     Q_INVOKABLE void grow(int side);
     Q_INVOKABLE void zoomToSelection();
+    // The selection, or the whole board, in words, for a screen reader.
+    Q_INVOKABLE QString describe() const;
+    Q_INVOKABLE QString summary() const;
     Q_INVOKABLE void fit();
     Q_INVOKABLE void zoomBy(double factor) { zoomAt(factor, QPointF(width() / 2, height() / 2)); }
     Q_INVOKABLE void zoomAt(double factor, const QPointF &point);
@@ -139,6 +147,7 @@ signals:
     void busyChanged();
     void noteRequested(const QString &name);
     void helpRequested();
+    void barRequested();
     void insertRequested(const QString &what);   // "picture" or "note"
     void menuRequested(const QPointF &view);
     void inksChanged();
@@ -173,6 +182,11 @@ private:
     void frame(const QRectF &area, double most);
     void draw(QPainter *painter, const QList<Element> &items, bool print) const;
     QRectF label(const Element &e) const;
+    QString words(const Element &e) const;
+    void step(int by);
+    void place();
+    void stretch(const QPointF &by);
+    void reveal(const QRectF &area);
     void makeRoom(Element &e) const;
     void dropGesture();
     QList<Element> renamed(QList<Element> items, const QPointF &by);

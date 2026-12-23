@@ -274,6 +274,40 @@ ApplicationWindow {
     function focusEditor() {
         if (activePane) activePane.focusEditor();
     }
+    // Where the keyboard was in the window itself, for when a sheet closes.
+    property Item lastFocus: null
+    onActiveFocusItemChanged: {
+        for (const area of [sidebarIsland, noteList, rightIsland, documents])
+            if (within(activeFocusItem, area)) lastFocus = activeFocusItem;
+    }
+    function within(item, area) {
+        while (item && item !== area) item = item.parent;
+        return !!item;
+    }
+    // A sheet closed without a choice gives the keyboard back to the side it
+    // came from; anything else goes on in the note.
+    function returnFocus() {
+        const item = lastFocus;
+        if (item && item.visible && !within(item, documents)) item.forceActiveFocus(Qt.PopupFocusReason);
+        else focusEditor();
+    }
+    // F6: the note, the sidebar, the note list, the inspector, and the toast
+    // while it has something to press.
+    function cycleArea(step) {
+        const areas = [documents, sidebarIsland, noteList, rightIsland].filter(area => area.visible);
+        let at = areas.findIndex(area => within(activeFocusItem, area));
+        if (toast.visible && toast.undoFn) {
+            if (!toast.holding) { toast.takeFocus(); return; }
+            at = step > 0 ? -1 : 0;
+        }
+        for (let i = 1; i <= areas.length; ++i) {
+            const area = areas[((at < 0 && step < 0 ? 0 : at) + step * i + areas.length * 2) % areas.length];
+            if (area === documents) { focusEditor(); return; }
+            if (area === sidebarIsland && sidebar.focusTree()) return;
+            const item = area.nextItemInFocusChain(true);
+            if (item && within(item, area)) { item.forceActiveFocus(Qt.TabFocusReason); return; }
+        }
+    }
     function createNote(title) {
         if (library) library.createNote(settingsStore.newNoteFolderPath(), title);
         else if (!workspace.createEntry(title, false)) errorDialog.show(workspace.status);
@@ -430,10 +464,11 @@ ApplicationWindow {
         hint: qsTr("Created in your notes folder. Use / to put it in a subfolder.")
         acceptText: qsTr("Create")
         onAcceptedText: function(name) {
+            window.focusEditor();
             const slash = name.lastIndexOf("/");
             window.library.createFromTemplate(source, slash < 0 ? "" : name.slice(0, slash), name.slice(slash + 1));
         }
-        onClosed: window.focusEditor()
+        onClosed: window.returnFocus()
     }
     NoteDialog {
         id: createDialog
@@ -448,6 +483,7 @@ ApplicationWindow {
                         : qsTr("Created in your notes folder. Use / to put it in a subfolder.")
         acceptText: qsTr("Create")
         onAcceptedText: function(name) {
+            if (!directory) window.focusEditor();
             if (directory) {
                 if (window.library) window.library.createFolder("", name);
                 else if (!workspace.createEntry(name, true)) errorDialog.show(workspace.status);
@@ -457,7 +493,7 @@ ApplicationWindow {
                 else if (!workspace.createEntry(/\.(md|markdown)$/i.test(name) ? name : name + ".md", false)) errorDialog.show(workspace.status);
             }
         }
-        onClosed: window.focusEditor()
+        onClosed: window.returnFocus()
     }
     NoteDialog {
         id: renameDialog
@@ -470,7 +506,7 @@ ApplicationWindow {
         hint: settingsStore.updateLinksOnRename ? qsTr("Links to it in other notes are updated too.") : ""
         acceptText: qsTr("Rename")
         onAcceptedText: function(name) { window.library.renameNote(path, name, settingsStore.updateLinksOnRename); }
-        onClosed: window.focusEditor()
+        onClosed: window.returnFocus()
     }
     ConfirmDialog {
         id: trashDialog
@@ -483,7 +519,7 @@ ApplicationWindow {
         destructive: false
         acceptText: qsTr("Move to trash")
         onConfirmed: window.library.trashNote(path)
-        onClosed: window.focusEditor()
+        onClosed: window.returnFocus()
     }
     ConfirmDialog {
         id: errorDialog
@@ -520,7 +556,7 @@ ApplicationWindow {
         pane: window.activePane
         anchorRight: Math.min(window.width - theme.gap8, window.documentCenter + width / 2)
         anchorBottom: window.dockTop
-        onClosed: window.focusEditor()
+        onClosed: window.returnFocus()
     }
 
     Toast {
@@ -528,6 +564,8 @@ ApplicationWindow {
         ui: theme
         centerX: window.documentCenter
         bottomY: window.dockTop
+        areaKey: registry.keysFor("next-area")[0] || ""
+        onLetGo: window.returnFocus()
     }
 
     component NoteMenuItem: IslandMenuItem {
@@ -567,7 +605,7 @@ ApplicationWindow {
         workspace: window.workspace
         containerWidth: window.width
         containerHeight: window.height
-        onClosed: Qt.callLater(window.focusEditor)
+        onClosed: Qt.callLater(window.returnFocus)
     }
 
     CommandPalette {
@@ -579,12 +617,12 @@ ApplicationWindow {
         commands: window.commands
         containerWidth: window.width
         containerHeight: window.height
-        onOpenUrl: function(url) { window.workspace.openFile(url); }
-        onCommandTriggered: function(id) { Qt.callLater(registry.run, id); }
-        onHeadingRequested: function(position) { window.activePane.jumpTo(position); }
+        onOpenUrl: function(url) { window.lastFocus = null; window.workspace.openFile(url); }
+        onCommandTriggered: function(id) { window.lastFocus = null; Qt.callLater(registry.run, id); }
+        onHeadingRequested: function(position) { window.lastFocus = null; window.activePane.jumpTo(position); }
         onTagRequested: function(tag) { window.showSidebar(); sidebar.showTag(tag); }
-        onCreateNote: function(title) { window.createNote(title); }
-        onClosed: Qt.callLater(window.focusEditor)
+        onCreateNote: function(title) { window.lastFocus = null; window.createNote(title); }
+        onClosed: Qt.callLater(window.returnFocus)
     }
 
     Item {
@@ -611,6 +649,23 @@ ApplicationWindow {
                     hoverEnabled: true
                     cursorShape: Qt.SplitHCursor
                     property real origin
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Splitter
+                    Accessible.name: qsTr("Sidebar width")
+                    function size(width) {
+                        window.sidebarSize = Math.max(theme.s(200), Math.min(theme.s(420), width));
+                        backend.setUiState("sidebarWidth", window.sidebarSize);
+                    }
+                    Keys.onLeftPressed: size(sidebarIsland.width + (Qt.application.layoutDirection === Qt.RightToLeft ? 1 : -1) * theme.gap16)
+                    Keys.onRightPressed: size(sidebarIsland.width + (Qt.application.layoutDirection === Qt.RightToLeft ? -1 : 1) * theme.gap16)
+                    Keys.onPressed: event => { if (event.key === Qt.Key_Home) { size(theme.sidebarWidth); event.accepted = true; } }
+                    Rectangle {
+                        anchors.centerIn: parent
+                        visible: parent.activeFocus
+                        width: theme.s(3); height: theme.s(40)
+                        radius: theme.gap2
+                        color: theme.accent
+                    }
                     onPressed: mouse => origin = mapToItem(window.contentItem, mouse.x, 0).x
                     onPositionChanged: mouse => {
                         if (!pressed) return;
@@ -722,6 +777,7 @@ ApplicationWindow {
         }
 
         SideIsland {
+            id: rightIsland
             objectName: "rightIsland"
             anchors.right: parent.right
             width: Math.min(theme.inspectorWidth, window.width - theme.s(64))
@@ -738,7 +794,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 anchors.margins: 1
                 color: "transparent"
-                onOpenUrl: function(url) { window.workspace.openFile(url); }
+                onOpenUrl: function(url) { window.lastFocus = null; window.workspace.openFile(url); }
                 onOpenAt: function(url, position, newTab) { window.openAt(url, position, 0, newTab); }
                 onNotify: function(text, undo) { window.showToast(text, undo); }
                 onClose: { if (window.panelFloats) window.panelOverlayOpen = false; else window.inspectorVisible = false; }

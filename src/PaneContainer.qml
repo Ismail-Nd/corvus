@@ -221,6 +221,18 @@ Item {
             cursorShape: gap.down ? Qt.SplitVCursor : Qt.SplitHCursor
             hoverEnabled: true
             preventStealing: true
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Splitter
+            Accessible.name: qsTr("Pane size")
+            Keys.onPressed: event => {
+                const by = { [gap.down ? Qt.Key_Up : Qt.Key_Left]: -1, [gap.down ? Qt.Key_Down : Qt.Key_Right]: 1 }[event.key];
+                if (event.key === Qt.Key_Home) root.workspace.resizeSplit(gap.path, 0.5);
+                else if (by && gap.length) {
+                    const at = (gap.down ? y : x) - gap.origin + by * root.ui.gap24;
+                    root.workspace.resizeSplit(gap.path, Math.max(gap.min, Math.min(gap.length - gap.min, at)) / gap.length);
+                } else return;
+                event.accepted = true;
+            }
             onDoubleClicked: root.workspace.resizeSplit(gap.path, 0.5)
             onPositionChanged: mouse => {
                 if (!pressed || !gap.length) return;
@@ -233,7 +245,7 @@ Item {
                 width: parent.gap.down ? root.ui.s(40) : root.ui.s(3)
                 height: parent.gap.down ? root.ui.s(3) : root.ui.s(40)
                 radius: root.ui.gap2
-                color: parent.containsMouse || parent.pressed ? root.ui.accent : root.ui.outline
+                color: parent.containsMouse || parent.pressed || parent.activeFocus ? root.ui.accent : root.ui.outline
             }
         }
     }

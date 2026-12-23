@@ -24,7 +24,7 @@ Menu {
         NumberAnimation { property: "scale"; from: 0.97; to: 1; duration: menu.ui.exitDuration; easing.type: Easing.OutCubic }
     }
     exit: Transition {
-        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 }
+        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: menu.ui.ms(100) }
     }
 
     background: Island {

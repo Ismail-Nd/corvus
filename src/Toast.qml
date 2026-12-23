@@ -14,6 +14,12 @@ Popup {
     property var undoFn: null
     property real centerX: parent ? parent.width / 2 : 0
     property real bottomY: parent ? parent.height : 0
+    // The key that reaches Undo, said with the message.
+    property string areaKey
+    readonly property bool holding: undoButton.activeFocus
+    signal letGo()
+    function takeFocus() { undoButton.forceActiveFocus(Qt.TabFocusReason); }
+    onAboutToHide: if (holding) letGo()
     readonly property real rise: ui.s(8)
     property real offset: 0
 
@@ -34,6 +40,7 @@ Popup {
         undoFn = undo || null;
         if (!opened) open();
         hideTimer.restart();
+        words.Accessible.announce(undo && areaKey !== "" ? qsTr("%1. Press %2 for Undo.").arg(message).arg(areaKey) : message);
     }
 
     enter: Transition {
@@ -69,7 +76,7 @@ Popup {
     contentItem: Row {
         spacing: toast.ui.gap12
         Label {
-            id: message
+            id: words
             objectName: "toastText"
             anchors.verticalCenter: parent.verticalCenter
             text: toast.text
@@ -80,34 +87,39 @@ Popup {
             elide: Text.ElideMiddle
             width: Math.min(implicitWidth, (toast.parent ? toast.parent.width : 600) - toast.ui.s(160))
         }
-        Rectangle {
+        AbstractButton {
             id: undoButton
             objectName: "toastUndo"
             visible: !!toast.undoFn
             anchors.verticalCenter: parent.verticalCenter
             width: undoLabel.implicitWidth + 2 * toast.ui.gap8
             height: toast.ui.iconButton
-            radius: toast.ui.radiusSmall
-            color: undoMouse.pressed ? toast.ui.pressed : undoMouse.containsMouse ? toast.ui.hover : "transparent"
-            Label {
+            focusPolicy: Qt.TabFocus
+            text: qsTr("Undo")
+            Keys.onReturnPressed: click()
+            Keys.onEnterPressed: click()
+            Keys.onEscapePressed: toast.close()
+            onClicked: {
+                const undo = toast.undoFn;
+                toast.close();
+                if (undo) undo();
+            }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            background: Rectangle {
+                radius: toast.ui.radiusSmall
+                color: undoButton.down ? toast.ui.pressed : undoButton.hovered ? toast.ui.hover : "transparent"
+                border.width: undoButton.visualFocus ? 2 : 0
+                border.color: toast.ui.accent
+            }
+            contentItem: Label {
                 id: undoLabel
-                anchors.centerIn: parent
-                text: qsTr("Undo")
+                text: undoButton.text
                 color: toast.ui.accent
                 font.family: toast.ui.uiFont
                 font.pixelSize: toast.ui.small
                 font.weight: Font.Medium
-            }
-            MouseArea {
-                id: undoMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    const undo = toast.undoFn;
-                    toast.close();
-                    if (undo) undo();
-                }
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
             }
         }
     }
@@ -117,7 +129,7 @@ Popup {
         id: hideTimer
         interval: toast.undoFn ? 5000 : 3000
         onTriggered: {
-            if (toastHover.hovered) restart();
+            if (toastHover.hovered || toast.holding) restart();
             else toast.close();
         }
     }

@@ -10,6 +10,18 @@ Item {
     property var value
     signal picked(var value)
     activeFocusOnTab: true
+    Accessible.role: Accessible.RadioButton
+    Accessible.checkable: true
+    Accessible.checked: true
+    Accessible.name: (row ? row.label + ": " : "") + (index >= 0 ? options[index].label : "")
+    Accessible.description: row ? row.description : ""
+    // A control in a settings row is named by the row's label.
+    readonly property var row: {
+        let item = parent;
+        for (let i = 0; i < 5 && item; ++i, item = item.parent)
+            if (item.label !== undefined && item.description !== undefined) return item;
+        return null;
+    }
     implicitHeight: ui.s(24)
     implicitWidth: segments.implicitWidth + ui.s(4)
 
@@ -52,6 +64,11 @@ Item {
                 required property int index
                 readonly property bool chosen: index === control.index
                 objectName: "segment:" + modelData.value
+                Accessible.role: Accessible.RadioButton
+                Accessible.name: modelData.label
+                Accessible.checkable: true
+                Accessible.checked: chosen
+                Accessible.onPressAction: control.picked(modelData.value)
                 height: control.ui.s(20)
                 width: label.implicitWidth + control.ui.s(20)
                 radius: control.ui.radiusSmall

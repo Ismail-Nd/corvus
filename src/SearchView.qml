@@ -284,7 +284,7 @@ FocusScope {
                     anchors.leftMargin: ui.s(8)
                     anchors.verticalCenter: parent.verticalCenter
                     width: ui.iconSize; height: ui.iconSize
-                    name: "search"; color: ui.text; opacity: 0.55
+                    name: "search"; color: ui.text; opacity: 0.75
                 }
                 TextInput {
                     id: field
@@ -338,7 +338,7 @@ FocusScope {
                     OutlineIconButton {
                         objectName: "searchClear"
                         visible: field.text.length > 0
-                        implicitWidth: ui.s(20); implicitHeight: ui.s(20)
+                        implicitWidth: ui.smallButton; implicitHeight: ui.smallButton
                         iconName: "close"; iconColor: ui.text; iconSize: ui.smallIconSize
                         radius: ui.radiusThumb
                         tooltip: qsTr("Clear search (Esc)")
@@ -361,7 +361,7 @@ FocusScope {
                     OutlineIconButton {
                         id: helpButton
                         objectName: "searchOperatorsButton"
-                        implicitWidth: ui.s(20); implicitHeight: ui.s(20)
+                        implicitWidth: ui.smallButton; implicitHeight: ui.smallButton
                         iconName: "help"; iconColor: ui.text; iconSize: ui.smallIconSize
                         radius: ui.radiusThumb
                         checkedLook: operatorPopup.opened
@@ -406,8 +406,8 @@ FocusScope {
                         font.family: ui.uiFont; font.pixelSize: ui.small
                     }
                     OutlineIconButton {
-                        implicitWidth: ui.s(16); implicitHeight: ui.s(16)
-                        iconName: "close"; iconColor: ui.text; iconSize: ui.s(10)
+                        implicitWidth: ui.smallButton; implicitHeight: ui.smallButton
+                        iconName: "close"; iconColor: ui.text; iconSize: ui.smallIconSize
                         tooltip: qsTr("Search note text too")
                         onClicked: view.fileNamesOnly = false
                     }
@@ -446,7 +446,7 @@ FocusScope {
                 OutlineIconButton {
                     id: sortButton
                     objectName: "searchSortButton"
-                    implicitWidth: ui.s(20); implicitHeight: ui.s(20)
+                    implicitWidth: ui.smallButton; implicitHeight: ui.smallButton
                     iconName: "sort"; iconColor: ui.text; iconSize: ui.smallIconSize
                     radius: ui.radiusThumb
                     visible: view.groups.length > 1
@@ -455,7 +455,7 @@ FocusScope {
                 }
                 OutlineIconButton {
                     objectName: "searchFoldAll"
-                    implicitWidth: ui.s(20); implicitHeight: ui.s(20)
+                    implicitWidth: ui.smallButton; implicitHeight: ui.smallButton
                     iconName: view.anyCollapsed ? "chevron-down" : "chevron-up"
                     iconColor: ui.text; iconSize: ui.smallIconSize
                     radius: ui.radiusThumb
@@ -540,6 +540,10 @@ FocusScope {
             padding: ui.s(6)
             focus: true
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+            onOpened: {
+                const first = operatorList.itemAtIndex(0);
+                if (first) first.forceActiveFocus(Qt.TabFocusReason);
+            }
             onClosed: field.forceActiveFocus()
             background: Rectangle {
                 color: ui.floating
@@ -548,6 +552,7 @@ FocusScope {
                 border.color: ui.outline
             }
             contentItem: ListView {
+                id: operatorList
                 implicitHeight: contentHeight
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
@@ -567,11 +572,20 @@ FocusScope {
                 delegate: AbstractButton {
                     id: operatorRow
                     required property var modelData
+                    required property int index
                     objectName: "searchOperator:" + modelData.insert
                     width: ListView.view.width
                     height: ui.tallRowHeight
                     hoverEnabled: true
-                    focusPolicy: Qt.NoFocus
+                    focusPolicy: Qt.TabFocus
+                    Keys.onReturnPressed: click()
+                    Keys.onEnterPressed: click()
+                    Keys.onUpPressed: if (index > 0) operatorRow.ListView.view.itemAtIndex(index - 1).forceActiveFocus(Qt.TabFocusReason)
+                    Keys.onDownPressed: {
+                        const next = operatorRow.ListView.view.itemAtIndex(index + 1);
+                        if (next) next.forceActiveFocus(Qt.TabFocusReason);
+                    }
+                    onActiveFocusChanged: if (activeFocus) operatorRow.ListView.view.positionViewAtIndex(index, ListView.Contain)
                     Accessible.name: modelData.example + " " + modelData.description
                     onClicked: {
                         view.insertOperator(modelData.insert, modelData.back);
@@ -579,7 +593,9 @@ FocusScope {
                     }
                     background: Rectangle {
                         radius: ui.radiusSmall
-                        color: operatorRow.down ? ui.pressed : operatorRow.hovered ? ui.hover : "transparent"
+                        color: operatorRow.down ? ui.pressed : operatorRow.visualFocus ? ui.selection : operatorRow.hovered ? ui.hover : "transparent"
+                        border.width: operatorRow.visualFocus ? 1 : 0
+                        border.color: ui.selectionOutline
                     }
                     contentItem: Column {
                         leftPadding: ui.s(8)
@@ -637,6 +653,15 @@ FocusScope {
         readonly property var group: view.groups[modelData.group] || ({})
         readonly property var hit: modelData.kind === "match" ? (group.matches || [])[modelData.match] : null
         readonly property bool keyed: view.cursor === index
+        Accessible.role: Accessible.TreeItem
+        Accessible.name: modelData.kind === "note" ? group.title || ""
+            : hit ? qsTr("Line %1: %2").arg(hit.line + 1).arg(hit.context) : modelData.kind === "more" ? qsTr("+ %Ln more", "", modelData.hidden) : ""
+        Accessible.selectable: true
+        Accessible.selected: keyed
+        Accessible.expandable: modelData.kind === "note"
+        Accessible.expanded: modelData.kind === "note" && !view.collapsed[modelData.path]
+        Accessible.onPressAction: view.activateRow(index, false)
+        onKeyedChanged: if (keyed) Accessible.announce(Accessible.name)
         readonly property bool here: modelData.kind === "note" && view.current
                                      && group.url !== undefined && view.current.fileUrl.toString() === group.url.toString()
         objectName: modelData.kind === "note" ? "searchGroup:" + group.relativePath
@@ -679,7 +704,7 @@ FocusScope {
                         width: ui.smallIconSize; height: ui.smallIconSize
                         name: view.collapsed[row.modelData.path] ? "chevron-right" : "chevron-down"
                         color: ui.text
-                        opacity: parent.parent.hovered ? 1 : 0.55
+                        opacity: parent.parent.hovered ? 1 : 0.75
                     }
                 }
                 background: null
@@ -776,8 +801,10 @@ FocusScope {
         id: toggle
         property string label
         property string tooltip
-        implicitWidth: ui.s(20); implicitHeight: ui.s(20)
-        focusPolicy: Qt.NoFocus
+        implicitWidth: ui.smallButton; implicitHeight: ui.smallButton
+        focusPolicy: Qt.TabFocus
+        Keys.onReturnPressed: click()
+        Keys.onEnterPressed: click()
         hoverEnabled: true
         Accessible.name: tooltip
         Accessible.checkable: true
@@ -788,15 +815,15 @@ FocusScope {
         background: Rectangle {
             radius: ui.radiusThumb
             color: toggle.down ? ui.pressed : toggle.checked ? ui.selected : toggle.hovered ? ui.hover : "transparent"
-            border.width: toggle.checked ? 1 : 0
-            border.color: ui.outline
+            border.width: toggle.visualFocus ? 2 : toggle.checked ? 1 : 0
+            border.color: toggle.visualFocus ? ui.accent : ui.outline
         }
         contentItem: Text {
             text: toggle.label
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             color: ui.text
-            opacity: toggle.checked || toggle.hovered ? 1 : 0.55
+            opacity: toggle.checked || toggle.hovered ? 1 : 0.75
             font.family: ui.uiFont; font.pixelSize: ui.caption
             font.weight: toggle.checked ? Font.DemiBold : Font.Normal
         }
@@ -804,7 +831,9 @@ FocusScope {
 
     component TextLink: AbstractButton {
         id: link
-        focusPolicy: Qt.NoFocus
+        focusPolicy: Qt.TabFocus
+        Keys.onReturnPressed: click()
+        Keys.onEnterPressed: click()
         hoverEnabled: true
         padding: 0
         background: null
@@ -812,7 +841,7 @@ FocusScope {
             text: link.text
             color: ui.accent
             font.family: ui.uiFont; font.pixelSize: ui.small
-            font.underline: link.hovered
+            font.underline: link.hovered || link.visualFocus
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
     }

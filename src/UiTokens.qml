@@ -52,16 +52,22 @@ QtObject {
     function s(pixels) {
         return Math.max(1, Math.round(pixels * textScale));
     }
+    // Icons and the buttons that hold them, which Settings can enlarge alone.
+    function ic(pixels) {
+        return s(pixels * appearance.iconSize / 100);
+    }
+    // Text and lines stand out more when Settings asks for it.
+    readonly property bool strong: appearance.contrast
     function withAlpha(c, alpha) {
         return Qt.rgba(c.r, c.g, c.b, alpha);
     }
 
     // Ink alphas from the design language: text.
     readonly property color text: foreground
-    readonly property color muted: ink(0.65)
-    readonly property color icon: ink(0.55)
-    readonly property color disabled: ink(0.3)
-    readonly property color faint: ink(0.35)
+    readonly property color muted: ink(strong ? 0.85 : 0.72)
+    readonly property color icon: ink(strong ? 1 : 0.75)
+    readonly property color disabled: ink(strong ? 0.5 : 0.35)
+    readonly property color faint: ink(strong ? 0.8 : 0.7)
 
     // Fills.
     readonly property color pressed: fill(0.20)
@@ -74,15 +80,15 @@ QtObject {
     readonly property color raised: dark ? ink(0.20) : "#ffffff"   // selected segment
 
     // Lines: always 1 px.
-    readonly property color outline: ink(0.12)                    // fields, floating surfaces
-    readonly property color hairline: ink(dark ? 0.06 : 0.08)     // between regions
+    readonly property color outline: ink(strong ? 0.5 : 0.12)                    // fields, floating surfaces
+    readonly property color hairline: ink(strong ? 0.35 : dark ? 0.06 : 0.08)     // between regions
 
     // The Omarchy selection rule for rows chosen with keys: the theme's
     // selection fill, a 1 px foreground outline, and foreground text.
     readonly property color selection: selectionColor
     readonly property color selectionOutline: foreground
     readonly property color selectionText: foreground
-    readonly property color sectionLabel: withAlpha(blue, 0.8)
+    readonly property color sectionLabel: strong ? foreground : blue
 
     // Popovers and dialogs stay opaque, including over a glass sidebar.
     readonly property color page: background
@@ -122,31 +128,36 @@ QtObject {
     readonly property int islandRadius: s(12)
     readonly property int islandGap: s(8)
     readonly property color islandFill: background
-    readonly property color islandBorder: ink(0.08)
-    readonly property int pillHeight: s(24)
-    readonly property int dockHeight: s(44)
-    readonly property int documentHeaderHeight: s(32)
+    readonly property color islandBorder: ink(strong ? 0.45 : 0.08)
+    readonly property int pillHeight: Math.max(s(26), ic(26))
+    readonly property int dockHeight: dockButton + s(10)
+    readonly property int documentHeaderHeight: iconButton + s(6)
     readonly property var shadowIsland: ({ y: s(2), blur: s(6), opacity: dark ? 0.22 : 0.09 })
     readonly property var shadowDock: ({ y: s(4), blur: s(16), opacity: dark ? 0.40 : 0.16 })
 
     // Sizes.
-    readonly property int rowHeight: s(28)
+    readonly property int rowHeight: Math.max(s(30), iconSize + s(10))
     readonly property int tallRowHeight: s(40)
-    readonly property int barHeight: s(40)          // top bar, vault header, panel tabs
-    readonly property int statusHeight: s(28)       // status bar, sidebar foot
-    readonly property int viewTabsHeight: s(32)
+    readonly property int barHeight: Math.max(s(40), iconButton + s(10))          // top bar, vault header, panel tabs
+    readonly property int statusHeight: Math.max(s(30), iconButton + s(2))       // status bar, sidebar foot
+    readonly property int viewTabsHeight: Math.max(s(34), iconButton + s(6))
     readonly property int toastHeight: s(36)
-    readonly property int iconButton: s(24)
-    readonly property int iconSize: s(14)
-    readonly property int smallIconSize: s(12)
-    readonly property int fieldHeight: s(28)
-    readonly property int tabHeight: s(24)
+    readonly property int iconButton: ic(28)
+    readonly property int iconSize: ic(18)
+    readonly property int smallIconSize: ic(15)
+    readonly property int smallButton: ic(24)
+    readonly property int dockIcon: ic(20)
+    readonly property int dockButton: ic(36)
+    readonly property int fieldHeight: Math.max(s(28), iconSize + s(10))
+    readonly property int tabHeight: ic(28)
     readonly property int sidebarWidth: s(248)
     readonly property int inspectorWidth: s(280)
     readonly property int rightPanelWidth: s(280)
     readonly property int inset: s(12)
 
     // Motion: only sheets, toasts and the side panels move.
-    readonly property int enterDuration: 200
-    readonly property int exitDuration: 150
+    readonly property bool still: appearance.reduceMotion
+    function ms(duration) { return still ? 0 : duration; }
+    readonly property int enterDuration: ms(200)
+    readonly property int exitDuration: ms(150)
 }

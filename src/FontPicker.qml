@@ -76,6 +76,7 @@ Popup {
 
             TextInput {
                 id: filterField
+                Accessible.name: qsTr("Filter fonts")
                 anchors.fill: parent
                 anchors.leftMargin: 8
                 anchors.rightMargin: 8

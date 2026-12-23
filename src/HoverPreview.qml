@@ -74,7 +74,7 @@ Popup {
     focus: false
     closePolicy: Popup.CloseOnPressOutside
     onClosed: page = null
-    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: popup.ui.ms(120) } }
     exit: Transition {}
     background: Rectangle {
         color: popup.ui.page
@@ -155,6 +155,8 @@ Popup {
             anchors.right: parent.right
             anchors.margins: popup.ui.gap6
             iconName: "link"
+            iconSize: popup.ui.iconSize
+            implicitWidth: popup.ui.iconButton; implicitHeight: popup.ui.iconButton
             iconColor: popup.ui.text
             tooltip: popup.page?.name ? qsTr("Open PDF") : qsTr("Open note")
             onClicked: popup.visit()

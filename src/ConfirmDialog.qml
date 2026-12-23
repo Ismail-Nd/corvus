@@ -31,9 +31,15 @@ Popup {
         radius: dialog.ui.radiusCard
         border.color: dialog.ui.outline
     }
-    onOpened: (showCancel ? cancelButton : acceptButton).forceActiveFocus()
+    onOpened: {
+        (showCancel ? cancelButton : acceptButton).forceActiveFocus(Qt.TabFocusReason);
+        contentItem.Accessible.announce(title + ". " + message);
+    }
 
     contentItem: ColumnLayout {
+        Accessible.role: Accessible.Dialog
+        Accessible.name: dialog.title
+        Accessible.description: dialog.message
         spacing: dialog.ui.s(10)
         // A popup doesn't inherit the window's mirroring; its content does.
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft

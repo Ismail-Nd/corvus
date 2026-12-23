@@ -11,7 +11,7 @@ The window has three zones, all following the Omarchy theme (light or dark), its
 - **The notes sidebar** (`Ctrl+\` hides it): the notes folder's name, a search view that searches every note's text with operators (`Ctrl+Shift+F`), then **Recent**, **Pinned**, the **Folders** tree and **Tags**, each folding under its heading. Picking a tag narrows the list to its notes. Drag a note onto a folder to move it, or onto the folder's name at the top to move it back to the top level. Right-click a note to pin, rename (links to it are updated) or move it to the trash. The calendar button opens today's note (`Ctrl+Shift+D`), from `Templates/Daily.md` when there is one.
 - **The editor**: open notes as thin tabs, a centered column of about 70 characters, Markdown styled as you type, and a thin status bar with where the note lives, its word count and reading time. A quiet formatting bar sits above the text. Markers recede as in a live preview: a heading's `#`s show only on the caret's line, and `**`, `_`, backticks, link addresses and a wiki link's brackets only where the caret is, while the file keeps every byte as written.
 - **Links and inserts**: typing `[[` lists your notes as you type; `Enter` writes `[[Note title]]`, and a name no note has yet becomes a link drawn dashed until the note exists. `Ctrl+click` or `Ctrl+Enter` on a link opens its note, asking before creating a missing one. Typing `/` at the start of a line or after a space opens an insert menu (headings, task, bullet and numbered lists, quote, code block, table, divider, link, image, date and time) that filters as you type; `Esc` leaves the `/` as typed. Click a task's `[ ]`, or press `Ctrl+Enter` on its line, to tick it.
-- **Boards**: `/board` puts a drawing board in the note. Draw freehand or highlight, add shapes, sticky notes, text, pictures (paste or drop) and cards that open other notes. Hover a shape and click a dot beside it for a connected one, or drag the dot for an arrow; arrows follow their shapes, bend, and take labels. A small bar by the selection has colour, line style, grouping and lining up; `?` on a board lists its keys. Each board is an ordinary picture, `Name.board.svg`, in the attachments folder, so other programs can show it.
+- **Boards**: `/board` puts a drawing board in the note. Draw freehand or highlight, add shapes, sticky notes, text, pictures (paste or drop) and cards that open other notes. Hover a shape and click a dot beside it for a connected one, or drag the dot for an arrow; arrows follow their shapes, bend, and take labels. A small bar by the selection has colour, line style, grouping and lining up; `?` on a board lists its keys. Rename a note and its cards follow, when links are set to update. Each board is an ordinary picture, `Name.board.svg`, in the attachments folder, so other programs can show it.
 - **The inspector** (`Ctrl+Shift+I`): the note's outline (click a heading to go there), its backlinks, and words, characters, reading time and location.
 
 `Ctrl+P` is the quick switcher: type part of a note's name and press `Enter`, or create the note if it isn't there. `Ctrl+Shift+P` is the command palette, with every command and its shortcut. **Focus mode** (`Ctrl+Shift+Enter`, `Esc` to leave) hides everything but the text, and **typewriter scrolling** (from the palette) keeps the line you're writing in the middle of the window.
@@ -42,6 +42,10 @@ The first run carries over settings, history and each vault's `.omawrite` folder
 `corvus FILE` opens a note or reference.
 `corvus --help` and `corvus --version` answer in the terminal without opening a window.
 
+## Accessibility
+
+`F6` and `Shift+F6` go between the note, the sidebar, the note list and the inspector; `Tab` and the arrows work inside each, and `Menu` or `Shift+F10` opens a row's menu. A board can be drawn from the keyboard: pick a tool by its letter, `Enter` puts it down, `Tab` goes from item to item, and arrows move or, with `Alt`, resize. Controls, rows and board items carry names for screen readers. Settings › Appearance › Accessibility has larger icons, higher contrast and reduced motion. The graph is still only a picture; the inspector lists the same links as text.
+
 ## Shortcuts
 
 | Keys | Action |
@@ -70,6 +74,7 @@ The first run carries over settings, history and each vault's `.omawrite` folder
 | `Ctrl+Shift+C` | Copy the rendered note as HTML |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0`, `Ctrl+scroll` | Text size |
 | `F11` or `Super+F` | Full screen |
+| `F6`, `Shift+F6` | Next or previous area |
 | `F1`, `Ctrl+?` or `Ctrl+/` | Keyboard shortcuts |
 | `Ctrl+Q` | Quit (asks about unsaved changes) |
 

@@ -69,6 +69,12 @@ Island {
             padding: column.ui.gap12
             hoverEnabled: true
             Accessible.name: title
+            Accessible.description: snippet
+            Accessible.selected: current
+            Keys.onReturnPressed: click()
+            Keys.onEnterPressed: click()
+            Keys.onUpPressed: if (index > 0) { list.positionViewAtIndex(index - 1, ListView.Contain); list.itemAtIndex(index - 1).forceActiveFocus(Qt.TabFocusReason); }
+            Keys.onDownPressed: if (index + 1 < list.count) { list.positionViewAtIndex(index + 1, ListView.Contain); list.itemAtIndex(index + 1).forceActiveFocus(Qt.TabFocusReason); }
             onClicked: column.openUrl(url)
             background: Rectangle {
                 radius: column.ui.gap8

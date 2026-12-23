@@ -70,12 +70,13 @@ QVariant ThemeStore::normalized(const QString &key, const QVariant &value) const
     if (key == "preset" && presets().contains(name)) return name;
     if (key == "mode" && modes.contains(name)) return name;
     if (key == "sidebarStyle" && styles.contains(name)) return name;
-    if (key == "grain") return value.toBool();
+    if (key == "grain" || key == "contrast" || key == "reduceMotion") return value.toBool();
     bool ok;
     const int n = value.toInt(&ok);
     if (!ok) return {};
     if (key == "swatch") return qBound(0, n, 6);
     if (key == "interfaceSize") return qBound(85, n, 140);
+    if (key == "iconSize") return qBound(100, n, 140);
     if (key == "hue") return qBound(0, n, 360);
     if (key == "transparency" || key == "saturation") return qBound(0, n, 100);
     if (key == "darkLightness") return qBound(0, n, 22);

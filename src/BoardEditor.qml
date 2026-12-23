@@ -44,7 +44,15 @@ Rectangle {
         onHelpRequested: keys.open()
         onInsertRequested: what => what === "note" ? editor.chooseNote() : editor.choosePicture()
         onMenuRequested: view => { words.commit(); (selected > 0 ? itemMenu : boardMenu).popup(board, view.x, view.y) }
+        Accessible.role: Accessible.Graphic
         Accessible.name: qsTr("Drawing board")
+        Accessible.description: qsTr("Tab goes through what is on it, F6 to the tools, question mark lists the keys.")
+        Accessible.focusable: true
+        Accessible.focused: activeFocus
+        onSelectionChanged: if (activeFocus && !busy) Accessible.announce(describe())
+        onToolChanged: if (activeFocus && tool !== "select") Accessible.announce(editor.toolNames[tool])
+        onActiveFocusChanged: if (activeFocus) Accessible.announce(summary())
+        onBarRequested: (options.visible ? options : toolBar).enter()
         PinchHandler {
             target: null
             onScaleChanged: delta => board.zoomAt(delta, centroid.position)
@@ -115,18 +123,21 @@ Rectangle {
         lineHeight: 1.4
     }
 
+    // Narrow panes get narrower buttons, so nothing falls off the end.
+    readonly property int toolSize: Math.min(ui.dockButton, Math.floor((width - done.width - ui.s(44)) / 8))
+    readonly property int optionSize: Math.min(ui.ic(32), Math.floor((width - ui.s(84)) / 10))
     component Tool: OutlineIconButton {
         iconColor: editor.ui.text
-        iconSize: editor.ui.s(16)
+        iconSize: editor.ui.dockIcon
         radius: width / 2
         fillScale: editor.ui.light ? 0.7 : 1
-        implicitWidth: editor.ui.s(32)
+        implicitWidth: editor.toolSize
         implicitHeight: implicitWidth
     }
     // A button on the bar by the selection, a size smaller.
     component Option: Tool {
-        iconSize: editor.ui.s(15)
-        implicitWidth: editor.ui.s(28)
+        iconSize: editor.ui.iconSize
+        implicitWidth: editor.optionSize
     }
     component Rule: Rectangle {
         Layout.leftMargin: editor.ui.gap4
@@ -136,11 +147,30 @@ Rectangle {
         color: editor.ui.outline
     }
     component Bar: Island {
+        id: bar
         ui: editor.ui
         shadow: ui.shadowDock
         radius: height / 2
         color: ui.floating
         height: ui.dockHeight
+        // The bar's buttons, in the order they show.
+        property Item strip
+        Accessible.role: Accessible.ToolBar
+        function buttons() { return Array.from(strip.children).filter(b => b.visible && b.enabled && b.click && b.width > 0) }
+        function enter() { const first = buttons()[0]; if (first) first.forceActiveFocus(Qt.TabFocusReason) }
+        function step(by) {
+            const all = buttons(), at = all.findIndex(b => b.activeFocus)
+            if (all.length > 0) all[(at + by + all.length) % all.length].forceActiveFocus(Qt.TabFocusReason)
+        }
+        Keys.onPressed: event => {
+            const forward = event.key === Qt.Key_Right || event.key === Qt.Key_Tab
+            if (forward || event.key === Qt.Key_Left || event.key === Qt.Key_Backtab) step(forward ? 1 : -1)
+            else if (event.key === Qt.Key_F6) editor.leave(bar)
+            else if (event.key === Qt.Key_Escape) board.forceActiveFocus()
+            else return
+            event.accepted = true
+        }
+        Keys.onShortcutOverride: event => event.accepted = [Qt.Key_Escape, Qt.Key_F6].includes(event.key)
         // The gaps between buttons are the bar's, not the board's.
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
     }
@@ -148,11 +178,20 @@ Rectangle {
     component Choices: Popup {
         padding: editor.ui.gap6
         margins: editor.ui.gap8
-        focus: false
+        // Opened from the keyboard, it takes the keyboard and hands it back.
+        property bool keyed: false
+        focus: keyed
+        // Its button going away takes it along, or it would come back with it.
+        readonly property bool anchored: !!parent && parent.visible
+        onAnchoredChanged: if (!anchored) close()
+        onAboutToShow: keyed = parent.visualFocus
+        onOpened: if (keyed) contentItem.children[0].forceActiveFocus(Qt.TabFocusReason)
+        onClosed: if (keyed) { if (parent.visible) parent.forceActiveFocus(Qt.TabFocusReason); else board.forceActiveFocus() }
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         x: parent ? Math.round((parent.width - width) / 2) : 0
         y: parent ? parent.height + editor.ui.gap12 : 0
-        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 100 } }
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: editor.ui.ms(100) } }
+        exit: Transition {}
         background: Island { ui: editor.ui; color: ui.floating; shadow: ui.shadowDock; radius: ui.islandRadius }
     }
 
@@ -160,6 +199,14 @@ Rectangle {
                                         arrow: "line", line: "line", note: "note", text: "text" })
     readonly property bool choosing: board.tool === "select"
     readonly property string kind: choosing ? board.picked.kind : toolKinds[board.tool] || ""
+    readonly property var toolNames: ({ pen: qsTr("Pen"), marker: qsTr("Highlighter"), rect: qsTr("Box"), ellipse: qsTr("Circle"),
+        diamond: qsTr("Diamond"), arrow: qsTr("Arrow"), line: qsTr("Line"), note: qsTr("Sticky note"), text: qsTr("Text"), eraser: qsTr("Eraser") })
+    // F6 goes on to the next bar, and from the last one back to the board.
+    function leave(bar) {
+        const bars = [options, toolBar, history].filter(b => b.visible)
+        const next = bars[bars.indexOf(bar) + 1]
+        if (next) next.enter(); else board.forceActiveFocus()
+    }
     // The shape, line or pen each of those tools last was.
     property string shapeTool: "rect"
     property string lineTool: "arrow"
@@ -184,6 +231,8 @@ Rectangle {
     Bar {
         id: toolBar
         objectName: "boardTools"
+        strip: tools
+        Accessible.name: qsTr("Tools")
         readonly property bool roomy: editor.width > width + 2 * (done.width + editor.ui.gap24)
         x: roomy ? Math.round((editor.width - width) / 2) : editor.ui.gap8
         y: editor.ui.gap12
@@ -238,6 +287,9 @@ Rectangle {
         anchors.rightMargin: editor.ui.gap12
         y: editor.ui.gap12
         width: doneText.implicitWidth + editor.ui.gap24 * 1.5
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Done")
+        Accessible.onPressAction: editor.close()
         color: doneArea.containsMouse ? Qt.lighter(ui.accent, 1.08) : ui.accent
         Text {
             id: doneText
@@ -263,6 +315,8 @@ Rectangle {
     Bar {
         id: options
         objectName: "boardOptions"
+        strip: row
+        Accessible.name: qsTr("Style")
         readonly property var at: board.picked
         // Room for the dots around a shape; nothing else has any.
         readonly property real clear: editor.ui.s(["shape", "note", "image", "link"].includes(editor.kind) ? 34 : 16)
@@ -270,7 +324,7 @@ Rectangle {
         readonly property real above: at.y - clear - height
         readonly property real below: at.y + at.height + clear
         visible: editor.kind !== "" && !board.busy && !words.visible
-        height: editor.ui.barHeight
+        height: editor.optionSize + editor.ui.s(10)
         width: row.implicitWidth + editor.ui.gap12
         x: Math.round(Math.max(editor.ui.gap8, Math.min(editor.width - width - editor.ui.gap8,
             editor.choosing ? at.x + at.width / 2 - width / 2 : toolBar.x + (toolBar.width - width) / 2)))
@@ -309,7 +363,7 @@ Rectangle {
                 onClicked: colours.visible ? colours.close() : colours.open()
                 Rectangle {
                     anchors.centerIn: parent
-                    width: editor.ui.s(14)
+                    width: editor.ui.iconSize
                     height: width
                     radius: width / 2
                     color: editor.ui.boardInks[editor.shownInk]
@@ -329,7 +383,7 @@ Rectangle {
                                 onClicked: { board.ink = index; colours.close() }
                                 Rectangle {
                                     anchors.centerIn: parent
-                                    width: editor.ui.s(22)
+                                    width: editor.ui.ic(26)
                                     height: width
                                     radius: width / 2
                                     color: "transparent"
@@ -338,7 +392,7 @@ Rectangle {
                                 }
                                 Rectangle {
                                     anchors.centerIn: parent
-                                    width: editor.ui.s(14)
+                                    width: editor.ui.ic(18)
                                     height: width
                                     radius: width / 2
                                     color: editor.ui.boardInks[dot.index]
@@ -369,7 +423,7 @@ Rectangle {
                                 onClicked: board.weight = index
                                 Rectangle {
                                     anchors.centerIn: parent
-                                    width: editor.ui.s(14)
+                                    width: editor.ui.ic(18)
                                     height: [1.5, 3, 5][parent.index]
                                     radius: height / 2
                                     color: editor.ui.text
@@ -518,10 +572,12 @@ Rectangle {
     Bar {
         id: history
         objectName: "boardHistory"
+        strip: past
+        Accessible.name: qsTr("History and zoom")
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: editor.ui.gap12
-        height: editor.ui.barHeight
+        height: editor.optionSize + editor.ui.s(10)
         width: past.implicitWidth + editor.ui.gap12
         RowLayout {
             id: past
@@ -533,7 +589,9 @@ Rectangle {
                 id: zoomLabel
                 implicitWidth: editor.ui.s(52)
                 implicitHeight: editor.ui.s(28)
-                focusPolicy: Qt.NoFocus
+                focusPolicy: Qt.TabFocus
+                Keys.onReturnPressed: click()
+                background: Rectangle { color: "transparent"; radius: height / 2; border.width: zoomLabel.visualFocus ? 2 : 0; border.color: editor.ui.text }
                 Accessible.name: qsTr("Fit the drawing (Ctrl+0)")
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Fit the drawing (Ctrl+0)")
@@ -619,7 +677,7 @@ Rectangle {
         onClosed: if (!words.visible) board.forceActiveFocus()
         background: Island { ui: editor.ui; color: ui.floating; shadow: ui.shadowDock; radius: ui.islandRadius }
         enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: editor.ui.exitDuration } }
-        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: editor.ui.ms(100) } }
     }
     // Pick a note to put on the board.
     Sheet {
@@ -722,7 +780,9 @@ Rectangle {
                         [qsTr("Move around"), qsTr("Scroll, Space+drag")], [qsTr("Front, back"), "], ["],
                         [qsTr("Zoom"), qsTr("Ctrl+scroll")], [qsTr("Group, lock"), "Ctrl+G, Ctrl+L"],
                         [qsTr("Fit, 100%, selection"), "Ctrl+0, 1, 2"], [qsTr("Copy as image"), "Ctrl+Shift+C"],
-                        [qsTr("Insert a picture, a note"), "I, N"]
+                        [qsTr("Insert a picture, a note"), "I, N"],
+                        [qsTr("Next, previous item"), "Tab, Shift+Tab"], [qsTr("Put the tool's shape down"), "Enter"],
+                        [qsTr("Move, resize"), qsTr("Arrows, Alt+arrows")], [qsTr("Go to the bars, menu"), "F6, Shift+F10"]
                     ]
                     delegate: RowLayout {
                         required property var modelData

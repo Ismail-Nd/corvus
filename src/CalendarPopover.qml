@@ -148,6 +148,14 @@ Popup {
                     readonly property bool inMonth: day.getMonth() === calendar.month
                     readonly property bool chosen: inMonth && day.getDate() === calendar.selected.getDate()
                     readonly property bool isToday: day.toDateString() === calendar.today.toDateString()
+                    readonly property bool written: inMonth && calendar.days.includes(day.getDate())
+                    Accessible.role: Accessible.Button
+                    Accessible.name: day.toLocaleDateString(calendar.localeInfo, Locale.LongFormat)
+                    Accessible.description: written ? qsTr("Has a note") : ""
+                    Accessible.selected: chosen
+                    Accessible.onPressAction: calendar.choose(day)
+                    onChosenChanged: if (chosen && calendar.opened)
+                        Accessible.announce(Accessible.name + (written ? ". " + Accessible.description : ""))
                     objectName: "calendarDay:" + Qt.formatDate(day, "yyyy-MM-dd")
                     width: calendar.ui.s(32)
                     height: calendar.ui.rowHeight
@@ -172,7 +180,7 @@ Popup {
                         anchors.bottomMargin: calendar.ui.gap2
                         width: calendar.ui.s(3); height: width; radius: width / 2
                         color: calendar.ui.accent
-                        visible: cell.inMonth && calendar.days.includes(cell.day.getDate())
+                        visible: cell.written
                     }
                     MouseArea {
                         id: hit
@@ -197,6 +205,8 @@ Popup {
             OutlineIconButton {
                 objectName: "dailySettingsButton"
                 iconName: "settings"
+                iconSize: calendar.ui.iconSize
+                implicitWidth: calendar.ui.iconButton; implicitHeight: calendar.ui.iconButton
                 iconColor: calendar.ui.text
                 radius: calendar.ui.radiusSmall
                 tooltip: qsTr("Daily note settings")

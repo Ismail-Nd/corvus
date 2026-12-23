@@ -34,7 +34,10 @@ Dialog {
     padding: 20
 
     onAboutToShow: decided = false
-    onOpened: (deleted ? keepButton : reloadButton).forceActiveFocus()
+    onOpened: {
+        (deleted ? keepButton : reloadButton).forceActiveFocus();
+        reason.Accessible.announce(reason.text);
+    }
     // The file can vanish while the dialog is up; Enter must not reload it.
     onDeletedChanged: {
         if (deleted && opened)
@@ -53,6 +56,9 @@ Dialog {
     }
 
     contentItem: Column {
+        Accessible.role: Accessible.Dialog
+        Accessible.name: root.deleted ? qsTr("File removed") : qsTr("File changed")
+        Accessible.description: reason.text
         spacing: 12
 
         Label {
@@ -64,6 +70,7 @@ Dialog {
         }
 
         Label {
+            id: reason
             width: parent.width
             text: root.deleted
                 ? qsTr("This file was removed outside Corvus. Keep your text as an unsaved document?")

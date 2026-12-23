@@ -42,6 +42,8 @@ Popup {
             anchors.right: parent.right
             anchors.margins: box.ui.gap8
             iconName: "close"
+            iconSize: box.ui.iconSize
+            implicitWidth: box.ui.iconButton; implicitHeight: box.ui.iconButton
             iconColor: box.ui.text
             tooltip: qsTr("Close (Esc)")
             onClicked: box.close()
@@ -53,6 +55,8 @@ Popup {
                 anchors.verticalCenter: parent.verticalCenter
                 x: index ? parent.width - width - box.ui.gap8 : box.ui.gap8
                 iconName: index ? "chevron-right" : "chevron-left"
+                iconSize: box.ui.iconSize
+                implicitWidth: box.ui.iconButton; implicitHeight: box.ui.iconButton
                 iconColor: box.ui.text
                 tooltip: index ? qsTr("Next image") : qsTr("Previous image")
                 onClicked: box.step(index ? 1 : -1)

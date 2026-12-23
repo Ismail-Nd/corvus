@@ -18,7 +18,7 @@ Item {
     readonly property var goals: host.goals
     readonly property bool compact: width < ui.s(480)
     readonly property real sideSpace: Math.max(0, (width - pill.width) / 2 - ui.gap24)
-    readonly property real buttonSize: compact ? ui.s(26) : ui.s(32)
+    readonly property real buttonSize: compact ? ui.ic(29) : ui.dockButton
     signal folderClicked(string folderPath)
     signal linksClicked()
     signal retrySave()
@@ -78,7 +78,7 @@ Item {
 
     component DockButton: OutlineIconButton {
         iconColor: bar.ui.text
-        iconSize: bar.ui.s(16)
+        iconSize: bar.compact ? bar.ui.iconSize : bar.ui.dockIcon
         radius: width / 2
         fillScale: bar.ui.light ? 0.7 : 1
         implicitWidth: bar.buttonSize
@@ -175,8 +175,14 @@ Item {
             Rectangle {
                 objectName: "saveDot"
                 anchors.verticalCenter: parent.verticalCenter
-                width: bar.ui.s(6); height: width; radius: width / 2
-                color: parent.saveStatus === "error" ? bar.ui.danger : parent.saveStatus === "dirty" ? bar.ui.accent : bar.ui.disabled
+                width: bar.ui.s(7); height: width; radius: parent.saveStatus === "error" ? 1 : width / 2
+                // Told apart by shape too: a ring once saved, a dot while there
+                // are changes, a square when saving failed.
+                color: parent.saveStatus === "error" ? bar.ui.danger : parent.saveStatus === "dirty" ? bar.ui.accent : "transparent"
+                border.width: parent.saveStatus === "saved" ? 1 : 0
+                border.color: bar.ui.muted
+                Accessible.role: Accessible.StaticText
+                Accessible.name: ToolTip.text
                 ToolTip.visible: dotMouse.containsMouse
                 ToolTip.text: parent.saveStatus === "dirty" ? qsTr("Unsaved changes") : parent.saveStatus === "error" ? qsTr("Not saved") : qsTr("Saved")
                 ToolTip.delay: 450
@@ -198,21 +204,24 @@ Item {
                 font.family: bar.ui.uiFont
                 font.pixelSize: bar.ui.small
             }
-            Label {
+            AbstractButton {
+                id: retry
                 objectName: "retrySave"
                 anchors.verticalCenter: parent.verticalCenter
                 visible: parent.saveStatus === "error"
                 text: qsTr("Retry")
-                color: retryMouse.containsMouse ? bar.ui.text : bar.ui.muted
-                font.family: bar.ui.uiFont
-                font.pixelSize: bar.ui.small
-                font.underline: retryMouse.containsMouse
-                MouseArea {
-                    id: retryMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: bar.retrySave()
+                focusPolicy: Qt.TabFocus
+                Accessible.description: qsTr("Not saved")
+                Keys.onReturnPressed: click()
+                Keys.onEnterPressed: click()
+                onClicked: bar.retrySave()
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                contentItem: Label {
+                    text: retry.text
+                    color: retry.hovered || retry.visualFocus ? bar.ui.text : bar.ui.muted
+                    font.family: bar.ui.uiFont
+                    font.pixelSize: bar.ui.small
+                    font.underline: retry.hovered || retry.visualFocus
                 }
             }
         }

@@ -21,11 +21,11 @@ Island {
             spacing: card.ui.gap8
             OutlineIcon {
                 name: card.icon; color: card.ui.accent
-                width: card.ui.s(17); height: width
+                width: card.ui.ic(20); height: width
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
-                width: parent.width - card.ui.s(25)
+                width: parent.width - card.ui.ic(28)
                 text: card.heading
                 elide: Text.ElideRight
                 color: card.ui.text

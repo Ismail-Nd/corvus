@@ -10,6 +10,13 @@ Rectangle {
     // What the field holds right now, before it is committed.
     readonly property alias currentText: input.text
     signal committed(string text)
+    // A control in a settings row is named by the row's label.
+    readonly property var row: {
+        let item = parent;
+        for (let i = 0; i < 5 && item; ++i, item = item.parent)
+            if (item.label !== undefined && item.description !== undefined) return item;
+        return null;
+    }
     implicitWidth: ui.s(200)
     implicitHeight: ui.fieldHeight
     radius: ui.radiusSmall
@@ -22,6 +29,8 @@ Rectangle {
     TextInput {
         id: input
         objectName: field.objectName + "Input"
+        Accessible.name: field.row ? field.row.label : field.placeholder
+        Accessible.description: field.row ? field.row.description : ""
         anchors.fill: parent
         anchors.leftMargin: field.ui.s(8)
         anchors.rightMargin: field.ui.s(8)

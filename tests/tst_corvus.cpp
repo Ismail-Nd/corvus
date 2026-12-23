@@ -18,6 +18,7 @@
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QTextLayout>
+#include <QQmlExpression>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -1324,6 +1325,189 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void renamesNoteCardsOnBoards() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("Plan.md"), "Start\n\n");
+        writeFile(dir.filePath("Field notes.md"), "Seen at dusk.\n");
+        // A board nobody has open.
+        const auto closed = BoardItem::create(dir.path(), "attachments", "Closed");
+        QVERIFY(!closed.isEmpty());
+        const auto closedPath = QDir(dir.filePath("attachments")).entryInfoList({"*.board.svg"}).constFirst().absoluteFilePath();
+        {
+            BoardItem board;
+            board.setEditable(true);
+            board.setPath(closedPath);
+            board.addNote("Field notes");
+            QVERIFY(board.save());
+        }
+        QCOMPARE(BoardItem::cardsIn(closedPath), QStringList{"Field notes"});
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(dir.filePath("Plan.md"));
+        QVERIFY(editor);
+        editor->setProperty("cursorPosition", editor->property("length"));
+        QVERIFY(QMetaObject::invokeMethod(notes.pane(), "insertBlock", Q_ARG(QVariant, "board")));
+        auto *board = findInWindow<BoardItem *>(notes.pane(), "boardCanvas");
+        QVERIFY(board);
+        QTRY_VERIFY(board->hasActiveFocus());
+        board->addNote("Field notes");
+        board->selectAll();
+        QTest::keyClick(notes.window, Qt::Key_Right);
+        const auto openPath = board->path();
+        QTRY_VERIFY(!notes.library->indexing());
+        QSignalSpy done(notes.library, &NotesLibrary::completed);
+        notes.library->renameNote(dir.filePath("Field notes.md"), "Dusk", true);
+        QTRY_COMPARE(done.size(), 1);
+        QCOMPARE(BoardItem::cardsIn(closedPath), QStringList{"Dusk"});
+        QCOMPARE(BoardItem::cardsIn(openPath), QStringList{"Dusk"});
+        QCOMPARE(board->elements().last().text, "Dusk");
+        // Undoing the move does not undo the name.
+        board->undo();
+        QCOMPARE(board->elements().last().text, "Dusk");
+        // With link updates off, cards stay as they are, like links.
+        QTRY_VERIFY(!notes.library->indexing());
+        notes.library->renameNote(dir.filePath("Dusk.md"), "Night", false);
+        QTRY_COMPARE(done.size(), 2);
+        QCOMPARE(BoardItem::cardsIn(closedPath), QStringList{"Dusk"});
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void drawsWithoutAPointer() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("Plan.md"), "Start\n\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(dir.filePath("Plan.md"));
+        QVERIFY(editor);
+        editor->setProperty("cursorPosition", editor->property("length"));
+        QVERIFY(QMetaObject::invokeMethod(notes.pane(), "insertBlock", Q_ARG(QVariant, "board")));
+        auto *board = findInWindow<BoardItem *>(notes.pane(), "boardCanvas");
+        QVERIFY(board);
+        QTRY_VERIFY(board->hasActiveFocus());
+        for (const auto key : {Qt::Key_R, Qt::Key_C}) {
+            QTest::keyClick(notes.window, key);
+            QTest::keyClick(notes.window, Qt::Key_Return);
+        }
+        QCOMPARE(board->elements().size(), 2);
+        // The second finds a free place beside the first.
+        QVERIFY(board->elements().at(1).a.x() >= board->elements().at(0).b.x());
+        QCOMPARE(board->describe(), "Circle. 2 of 2");
+        QTest::keyClick(notes.window, Qt::Key_Tab, Qt::ShiftModifier);
+        QCOMPARE(board->describe(), "Box. 1 of 2");
+        const auto width = board->elements().at(0).b.x() - board->elements().at(0).a.x();
+        QTest::keyClick(notes.window, Qt::Key_Right, Qt::AltModifier);
+        QCOMPARE(board->elements().at(0).b.x() - board->elements().at(0).a.x(), width + 8);
+        // F6 goes round the bars and back, and the arrows go along one.
+        auto *options = findInWindow<QQuickItem *>(notes.pane(), "boardOptions");
+        QTRY_VERIFY(options->isVisible());
+        QTest::keyClick(notes.window, Qt::Key_F6);
+        const auto *first = notes.window->activeFocusItem();
+        QVERIFY(first && options->isAncestorOf(first));
+        QTest::keyClick(notes.window, Qt::Key_Right);
+        QVERIFY(notes.window->activeFocusItem() != first && options->isAncestorOf(notes.window->activeFocusItem()));
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QCOMPARE(board->elements().at(0).type, "ellipse");
+        QTest::keyClick(notes.window, Qt::Key_F6);
+        QTest::keyClick(notes.window, Qt::Key_F6);
+        QVERIFY(!board->hasActiveFocus());
+        QTest::keyClick(notes.window, Qt::Key_F6);
+        QVERIFY(board->hasActiveFocus());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void reachesEveryAreaFromTheKeyboard() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("Alpha.md"), "# Alpha\n");
+        writeFile(dir.filePath("Beta.md"), "# Beta\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(dir.filePath("Beta.md")));
+        notes.window->setProperty("sidebarVisible", true);
+        notes.window->setProperty("inspectorVisible", true);
+        auto *sidebar = findInWindow<QQuickItem *>(notes.window, "sidebarIsland");
+        auto *inspector = findInWindow<QQuickItem *>(notes.window, "rightIsland");
+        QTRY_VERIFY(sidebar->isVisible() && inspector->isVisible());
+        QTRY_VERIFY(findInWindow<QQuickItem *>(sidebar, "fileRow:Beta.md"));
+        notes.editor()->forceActiveFocus();
+        const auto in = [&](QQuickItem *area) { return area->isAncestorOf(notes.window->activeFocusItem()); };
+        QTest::keyClick(notes.window, Qt::Key_F6);
+        QVERIFY(in(sidebar));
+        QVERIFY(findInWindow<QQuickItem *>(sidebar, "fileRow:Beta.md")->property("keySelected").toBool());
+        // A sheet that closes without a choice gives the keyboard back.
+        auto *palette = findInWindow<QObject *>(notes.window, "commandPalette");
+        QTest::keyClick(notes.window, Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(palette->property("opened").toBool());
+        QTRY_VERIFY(!in(sidebar));
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(in(sidebar));
+        QTest::keyClick(notes.window, Qt::Key_F6);
+        QVERIFY(in(inspector));
+        QTest::keyClick(notes.window, Qt::Key_F6);
+        QVERIFY(notes.editor()->hasActiveFocus());
+        QTest::keyClick(notes.window, Qt::Key_F6, Qt::ShiftModifier);
+        QVERIFY(in(inspector));
+        // F6 also reaches Undo while a toast offers it.
+        QQmlExpression offer(qmlContext(notes.window), notes.window,
+                             "showToast('Moved', () => { sidebarSize = 321 })");
+        offer.evaluate();
+        QVERIFY2(!offer.hasError(), qPrintable(offer.error().toString()));
+        auto *undo = findInWindow<QQuickItem *>(notes.window, "toastUndo");
+        QTRY_VERIFY(undo && undo->isVisible());
+        QTest::keyClick(notes.window, Qt::Key_F6);
+        QTRY_VERIFY(undo->hasActiveFocus());
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QCOMPARE(notes.window->property("sidebarSize").toInt(), 321);
+        QTRY_VERIFY(in(inspector));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // Small text reads at 4.5 to 1 or better on every preset, and the larger
+    // icons, higher contrast and still settings reach the whole window.
+    void keepsTextReadableAndIconsLarge() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("Note.md"), "# Note\n");
+        const auto cleanup = qScopeGuard([] { QSettings().remove("ui"); });
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *ui = notes.window->findChild<QObject *>("uiTokens");
+        auto *prefs = notes.window->findChild<ThemeStore *>();
+        QVERIFY(ui && prefs);
+        const auto light = [](const QColor &c) {
+            const auto channel = [](double v) { return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4); };
+            return .2126 * channel(c.redF()) + .7152 * channel(c.greenF()) + .0722 * channel(c.blueF());
+        };
+        QStringList weak;
+        for (const auto &preset : prefs->presets().mid(1)) for (const char *mode : {"light", "dark"}) {
+            prefs->set("preset", preset);
+            prefs->set("mode", mode);
+            const auto page = notes.window->property("pageColor").value<QColor>();
+            for (const char *name : {"muted", "faint", "sectionLabel"}) {
+                const auto ink = ui->property(name).value<QColor>();
+                const double a = ink.alphaF();
+                const auto shown = QColor::fromRgbF(ink.redF() * a + page.redF() * (1 - a), ink.greenF() * a + page.greenF() * (1 - a),
+                                                    ink.blueF() * a + page.blueF() * (1 - a));
+                const double one = light(shown), two = light(page), ratio = (std::max(one, two) + .05) / (std::min(one, two) + .05);
+                if (ratio < 4.5) weak << QString("%1 %2 %3 %4").arg(preset, mode, name).arg(ratio);
+            }
+        }
+        QVERIFY2(weak.isEmpty(), qPrintable(weak.join('\n')));
+        const int icon = ui->property("iconSize").toInt(), body = ui->property("body").toInt();
+        QVERIFY(icon >= 18);
+        prefs->set("iconSize", 130);
+        QVERIFY(ui->property("iconSize").toInt() > icon);
+        QCOMPARE(ui->property("body").toInt(), body);
+        const auto muted = ui->property("muted").value<QColor>().alphaF();
+        prefs->set("contrast", true);
+        QVERIFY(ui->property("muted").value<QColor>().alphaF() > muted);
+        prefs->set("reduceMotion", true);
+        QCOMPARE(ui->property("enterDuration").toInt(), 0);
+        ThemeStore later;
+        later.setSource(&notes.backend);
+        QCOMPARE(later.iconSize(), 130);
+        QVERIFY(later.contrast() && later.reduceMotion());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void keepsABoardSafe() {
         QTemporaryDir dir;
         const auto path = dir.filePath(BoardItem::create(dir.path(), "", "Safe"));
@@ -2601,7 +2785,7 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
-    // W3-A: a slim 32 px local header and a 44 px dock (at the
+    // W3-A: a slim 34 px local header and a 46 px dock (at the
     // desktop's text scale), and no permanent formatting row under the tabs.
     void chromeHasLocalHeaderAndDockAndNoToolbar() {
         QTemporaryDir directory;
@@ -2614,8 +2798,8 @@ private slots:
         QVERIFY(topBar);
         QVERIFY(statusBar);
         const qreal scale = notes.backend.desktopTextScale();
-        QCOMPARE(qRound(topBar->height()), std::max(1, int(std::lround(32 * scale))));
-        QCOMPARE(qRound(statusBar->height()), std::max(1, int(std::lround(44 * scale))));
+        QCOMPARE(qRound(topBar->height()), std::max(1, int(std::lround(34 * scale))));
+        QCOMPARE(qRound(statusBar->height()), std::max(1, int(std::lround(46 * scale))));
         // Formatting lives in the selection toolbar, the / menu and the keys:
         // no bold or heading button shows anywhere at rest.
         std::function<int(QQuickItem *)> formattingButtons = [&](QQuickItem *item) {

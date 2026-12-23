@@ -287,6 +287,7 @@ Popup {
             TextField {
                 id: goalField
                 objectName: "sessionGoalField"
+                Accessible.name: qsTr("Word goal")
                 width: popover.ui.s(72)
                 height: popover.ui.fieldHeight
                 topPadding: 0; bottomPadding: 0

@@ -232,6 +232,10 @@ Rectangle {
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
         Accessible.name: label
+        Accessible.description: count >= 0 ? String(count) : ""
+        Accessible.expandable: foldable
+        Accessible.expanded: foldable && open
+        Accessible.onPressAction: toggled()
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
                 section.toggled(); event.accepted = true;
@@ -276,8 +280,8 @@ Rectangle {
                     required property var modelData
                     objectName: "panelAction:" + modelData.id
                     iconName: modelData.icon; iconColor: ui.text
-                    iconSize: ui.s(12)
-                    implicitWidth: ui.s(20); implicitHeight: ui.s(20)
+                    iconSize: ui.smallIconSize
+                    implicitWidth: ui.smallButton; implicitHeight: ui.smallButton
                     radius: ui.radiusSmall
                     tooltip: modelData.tooltip
                     onClicked: section.actionTriggered(modelData.id)
@@ -293,10 +297,10 @@ Rectangle {
             }
             OutlineIcon {
                 visible: section.foldable
-                Layout.preferredWidth: ui.s(12); Layout.preferredHeight: ui.s(12)
+                Layout.preferredWidth: ui.smallIconSize; Layout.preferredHeight: ui.smallIconSize
                 name: section.open ? "chevron-down" : "chevron-right"
                 color: ui.text
-                opacity: sectionMouse.containsMouse || section.activeFocus ? 1 : 0.55
+                opacity: sectionMouse.containsMouse || section.activeFocus ? 1 : 0.75
             }
         }
     }
@@ -384,6 +388,9 @@ Rectangle {
                         activeFocusOnTab: true
                         Accessible.role: Accessible.PageTab
                         Accessible.name: modelData.label
+                        Accessible.selectable: true
+                        Accessible.selected: active
+                        Accessible.onPressAction: panel.tab = modelData.id
                         Keys.onPressed: event => {
                             const n = panel.tabs.length;
                             let to = -1;
@@ -554,6 +561,7 @@ Rectangle {
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
                             Accessible.name: outLabel.text
+                            Accessible.onPressAction: panel.openOutgoing(outRow.model)
                             onActiveFocusChanged: if (activeFocus) panel.ensureVisible(linksFlick, this)
                             Keys.onPressed: event => {
                                 if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
@@ -576,7 +584,7 @@ Rectangle {
                                     Layout.preferredWidth: ui.iconSize; Layout.preferredHeight: ui.iconSize
                                     name: outRow.model.resolved ? "file" : "file-plus"
                                     color: ui.text
-                                    opacity: outRow.model.resolved ? 0.55 : 0.35
+                                    opacity: outRow.model.resolved ? 0.75 : 0.35
                                 }
                                 Label {
                                     id: outLabel
@@ -670,6 +678,10 @@ Rectangle {
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
                             Accessible.name: heading.title
+                            Accessible.expandable: !!modelData.children
+                            Accessible.expanded: !!modelData.children && !panel.collapsed[panel.headingKey(heading)]
+                            Accessible.selected: isCurrent
+                            Accessible.onPressAction: if (panel.pane) panel.pane.jumpTo(heading.position)
                             onActiveFocusChanged: if (activeFocus) panel.ensureVisible(outlineFlick, this)
                             Keys.onPressed: event => {
                                 if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
@@ -715,10 +727,10 @@ Rectangle {
                                     OutlineIcon {
                                         anchors.centerIn: parent
                                         visible: headingRow.modelData.children
-                                        width: ui.s(12); height: ui.s(12)
+                                        width: ui.smallIconSize; height: ui.smallIconSize
                                         name: panel.collapsed[panel.headingKey(headingRow.heading)] ? "chevron-right" : "chevron-down"
                                         color: ui.text
-                                        opacity: foldMouse.containsMouse ? 1 : 0.55
+                                        opacity: foldMouse.containsMouse ? 1 : 0.75
                                     }
                                     MouseArea {
                                         id: foldMouse
@@ -790,6 +802,22 @@ Rectangle {
                             objectName: "infoProperty"
                             width: parent ? parent.width : 200
                             height: propertyLine.implicitHeight
+                            activeFocusOnTab: panel.canEditProperties || activeFocus
+                            Accessible.role: panel.canEditProperties ? Accessible.Button : Accessible.StaticText
+                            Accessible.name: model.key + ": " + model.text
+                            Accessible.onPressAction: edit()
+                            Keys.onReturnPressed: edit()
+                            Keys.onEnterPressed: edit()
+                            Keys.onSpacePressed: edit()
+                            function edit() { if (panel.canEditProperties) panel.pane.editProperty(propertyRow, model.key); }
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.leftMargin: ui.s(6); anchors.rightMargin: ui.s(6)
+                                radius: ui.radiusSmall
+                                visible: propertyRow.activeFocus
+                                color: ui.selection
+                                border.width: 1; border.color: ui.selectionOutline
+                            }
                             InfoRow {
                                 id: propertyLine
                                 width: parent.width
@@ -803,7 +831,7 @@ Rectangle {
                                 anchors.fill: parent
                                 enabled: panel.canEditProperties
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: panel.pane.editProperty(propertyRow, propertyRow.model.key)
+                                onClicked: propertyRow.edit()
                             }
                         }
                     }

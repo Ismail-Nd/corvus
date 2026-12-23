@@ -45,6 +45,25 @@ Item {
     signal renameAccepted(string text)
     signal renameCanceled()
 
+    Accessible.role: indentGuides || expandable ? Accessible.TreeItem : Accessible.ListItem
+    Accessible.name: label
+    Accessible.description: detail
+    Accessible.selectable: true
+    Accessible.selected: current
+    Accessible.focused: keySelected
+    Accessible.expandable: expandable
+    Accessible.expanded: expandable && expanded
+    Accessible.onPressAction: press()
+    // The list has the keyboard, not its rows, so each row says its own name
+    // when the cursor comes to it.
+    onKeySelectedChanged: if (keySelected && !renaming) Accessible.announce(label)
+    function press() { if (expandable) toggled(); else clicked(); }
+    function openMenu(event) {
+        if (event.key !== Qt.Key_Menu && !(event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier)) return false;
+        contextRequested(0, height);
+        return true;
+    }
+
     implicitHeight: ui.rowHeight + ui.s(2)
     implicitWidth: 200
 
@@ -95,16 +114,16 @@ Item {
         spacing: ui.s(4)
 
         Item {
-            Layout.preferredWidth: ui.s(16)
-            Layout.preferredHeight: ui.s(16)
+            Layout.preferredWidth: ui.ic(16)
+            Layout.preferredHeight: ui.ic(16)
             visible: row.disclosureColumn
             OutlineIcon {
                 anchors.centerIn: parent
-                width: ui.s(12); height: ui.s(12)
+                width: ui.smallIconSize; height: ui.smallIconSize
                 visible: row.expandable
                 name: row.expanded ? "chevron-down" : "chevron-right"
                 color: ui.text
-                opacity: 0.55
+                opacity: 0.75
             }
         }
         OutlineIcon {
@@ -114,7 +133,7 @@ Item {
             Layout.rightMargin: ui.s(4)
             name: row.iconName
             color: row.current || row.holdsCurrent ? ui.accent : ui.text
-            opacity: row.current || row.holdsCurrent ? 1 : 0.55
+            opacity: row.current || row.holdsCurrent ? 1 : 0.75
         }
         Label {
             visible: !row.renaming

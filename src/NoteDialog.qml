@@ -42,6 +42,9 @@ Popup {
     }
 
     contentItem: ColumnLayout {
+        Accessible.role: Accessible.Dialog
+        Accessible.name: dialog.title
+        Accessible.description: dialog.hint
         spacing: dialog.ui.s(10)
         // A popup doesn't inherit the window's mirroring; its content does.
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
@@ -63,6 +66,8 @@ Popup {
             TextInput {
                 id: field
                 objectName: "noteDialogField"
+                Accessible.name: dialog.title
+                Accessible.description: dialog.hint
                 anchors.fill: parent
                 anchors.leftMargin: dialog.ui.s(10)
                 anchors.rightMargin: dialog.ui.s(10)

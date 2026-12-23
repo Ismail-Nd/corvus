@@ -34,6 +34,9 @@ Rectangle {
     GraphItem {
         id: graph
         objectName: view.local ? "localGraph" : "globalGraph"
+        Accessible.role: Accessible.Graphic
+        Accessible.name: qsTr("Graph")
+        Accessible.description: qsTr("A picture of how notes link. The Links tab of the inspector lists the same links as text.")
         anchors.fill: parent
         anchors.bottomMargin: view.local ? view.ui.s(34) : 0
         library: view.library
@@ -195,6 +198,8 @@ Rectangle {
             OutlineIconButton {
                 objectName: "graphControls"
                 iconName: view.expanded ? "chevron-up" : "settings"
+                iconSize: view.ui.iconSize
+                implicitWidth: view.ui.iconButton; implicitHeight: view.ui.iconButton
                 iconColor: view.ui.text
                 radius: height / 2
                 tooltip: qsTr("Graph controls")
@@ -289,6 +294,8 @@ Rectangle {
                             }
                             OutlineIconButton {
                                 iconName: "close"
+                                iconSize: view.ui.iconSize
+                                implicitWidth: view.ui.iconButton; implicitHeight: view.ui.iconButton
                                 tooltip: qsTr("Remove group")
                                 iconColor: view.ui.text
                                 onClicked: groups.remove(group.index)

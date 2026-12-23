@@ -1141,7 +1141,8 @@ Item {
                 }
 
                 var target = clampContentY(contentY - notches * wheelStep);
-                if (target !== contentY)
+                if (win.ui.still) contentY = snapToPixel(target);
+                else if (target !== contentY)
                     wheelScroll.begin(contentY, target, wheelDuration(target - contentY), 0);
             }
 
@@ -1473,6 +1474,7 @@ Item {
             TextEdit {
                 id: editor
                 objectName: "sourceEditor"
+                Accessible.name: backend.fileName
                 bottomPadding: liveEmbeds.padding + liveFormulae.padding
                 x: Math.round((editorFlick.width - width) / 2)
                 y: chips.y + (chips.visible ? chips.height + win.ui.gap12 - decorations.foldedHeight : 0)
@@ -2120,6 +2122,7 @@ Item {
                     TextInput {
                         id: searchField
                         objectName: "searchField"
+                        Accessible.name: qsTr("Find")
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
@@ -2142,6 +2145,7 @@ Item {
                     TextInput {
                         id: replaceField
                         objectName: "replaceField"
+                        Accessible.name: qsTr("Replace with")
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom

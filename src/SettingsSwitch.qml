@@ -11,7 +11,19 @@ Item {
     implicitHeight: ui.s(20)
     activeFocusOnTab: true
     Accessible.role: Accessible.CheckBox
+    Accessible.name: row ? row.label : ""
+    Accessible.description: row ? row.description : ""
+    Accessible.checkable: true
     Accessible.checked: checked
+    Accessible.onToggleAction: flip()
+    Accessible.onPressAction: flip()
+    // A control in a settings row is named by the row's label.
+    readonly property var row: {
+        let item = parent;
+        for (let i = 0; i < 5 && item; ++i, item = item.parent)
+            if (item.label !== undefined && item.description !== undefined) return item;
+        return null;
+    }
 
     function flip() { if (enabled) toggled(!checked); }
     Keys.onSpacePressed: flip()

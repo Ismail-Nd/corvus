@@ -1,4 +1,5 @@
 #include "noteslibrary.h"
+#include "boarditem.h"
 #include "homestats.h"
 #include "templates.h"
 #include "searchquery.h"
@@ -6,6 +7,7 @@
 #include "markdownhighlighter.h"
 #include "workspace.h"
 
+#include <QDirIterator>
 #include <QClipboard>
 #include <QCryptographicHash>
 #include <QDBusConnection>
@@ -673,6 +675,15 @@ bool saveIndexedEdit(const NoteIndex &index, const IndexedNote &note, const QStr
            original.readAll() == raw && output.commit();
 }
 
+// A link's target after its note was renamed, written the way it was before.
+QString renamedLink(const QString &link, const QString &to) {
+    QString name = QFileInfo(to).completeBaseName();
+    name.prepend(link.left(link.lastIndexOf('/') + 1));
+    if (link.endsWith(".md", Qt::CaseInsensitive))
+        name += ".md";
+    return name;
+}
+
 bool rewriteLinks(const NoteIndex &index, const IndexedNote &note, const QString &from,
                   const QString &to, const QSet<QString> &dirty) {
     QString text = note.text;
@@ -680,13 +691,7 @@ bool rewriteLinks(const NoteIndex &index, const IndexedNote &note, const QString
     for (auto it = note.metadata.links.crbegin(); it != note.metadata.links.crend(); ++it) {
         if (!it->wiki || index.resolve(it->target, note.path) != from)
             continue;
-        QString replacement = QFileInfo(to).completeBaseName();
-        const int slash = it->target.lastIndexOf('/');
-        if (slash >= 0)
-            replacement.prepend(it->target.left(slash + 1));
-        if (it->target.endsWith(".md", Qt::CaseInsensitive))
-            replacement += ".md";
-        text.replace(it->position, it->target.size(), replacement);
+        text.replace(it->position, it->target.size(), renamedLink(it->target, to));
     }
     if (text == note.text)
         return true;
@@ -743,13 +748,29 @@ void NotesLibrary::renameNote(const QString &path, const QString &name, bool upd
         if (document->modified())
             dirty.insert(document->fileUrl().toLocalFile());
     }
+    // A card still being saved counts too.
+    BoardItem::saveAll();
+    struct Renames { QStringList skipped; QHash<QString, QHash<QString, QString>> boards; };
     background(this, [index = m_index, path, target, dirty] {
-        QStringList skipped;
+        Renames out;
+        auto &skipped = out.skipped;
         for (const auto &note : index.notes)
             if (note.path != path && !rewriteLinks(index, note, path, target, dirty))
                 skipped.append(note.relativePath);
-        return skipped;
-    }, [this, target](const QStringList &skipped) {
+        // Cards on drawing boards name notes the way links do.
+        QDirIterator files(index.root, {"*.board.svg"}, QDir::Files | QDir::NoSymLinks, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            const QString board = files.next();
+            QHash<QString, QString> names;
+            for (const auto &name : BoardItem::cardsIn(board))
+                if (index.resolve(name) == path) names[name] = renamedLink(name, target);
+            if (!names.isEmpty()) out.boards[QFileInfo(board).canonicalFilePath()] = names;
+        }
+        return out;
+    }, [this, target](Renames out) {
+        auto &skipped = out.skipped;
+        for (auto it = out.boards.cbegin(); it != out.boards.cend(); ++it)
+            if (!BoardItem::renameCards(it.key(), it.value())) skipped.append(QFileInfo(it.key()).fileName());
         if (!skipped.isEmpty())
             fail(tr("The note was renamed. Links could not be updated in %1.").arg(skipped.join(", ")));
         emit completed("renameNote", target);

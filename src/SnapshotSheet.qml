@@ -26,7 +26,7 @@ Popup {
     }
     onClosed: {
         revisions = [];
-        host.focusEditor();
+        host.returnFocus();
     }
     Connections {
         target: sheet.workspace
@@ -52,6 +52,8 @@ Popup {
             Caption { text: sheet.host.current.fileName; Layout.fillWidth: true }
             OutlineIconButton {
                 iconName: "close"; iconColor: sheet.ui.text
+                iconSize: sheet.ui.iconSize
+                implicitWidth: sheet.ui.iconButton; implicitHeight: sheet.ui.iconButton
                 radius: height / 2
                 tooltip: qsTr("Close")
                 onClicked: sheet.close()

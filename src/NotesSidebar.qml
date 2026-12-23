@@ -181,6 +181,19 @@ Rectangle {
         else if (row.y + row.height > scroller.contentY + scroller.height)
             scroller.contentY = row.y + row.height - scroller.height;
     }
+    // The list the keyboard moves through, on the open note to begin with.
+    function focusTree() {
+        if (view === "bookmarks" && viewMount.item) { viewMount.item.focusList(); return true; }
+        if (viewMount.item && viewMount.item.focusField) { viewMount.item.focusField(); return true; }
+        if (!files || !tree.count) return false;
+        if (!tree.itemAt(cursor)) {
+            let here = 0;
+            for (let i = 0; i < tree.count; ++i) if (tree.itemAt(i).current) here = i;
+            selectRow(here);
+        }
+        scroller.forceActiveFocus(Qt.TabFocusReason);
+        return true;
+    }
     function beginRename() {
         if (view === "bookmarks" && viewMount.item) return viewMount.item.beginRename();
         if (editingPath !== "") return true;
@@ -367,10 +380,13 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: ui.gap8
             Layout.rightMargin: ui.gap8
-            Layout.preferredHeight: ui.s(30)
+            Layout.preferredHeight: Math.max(ui.s(30), ui.iconSize + ui.s(12))
             Layout.bottomMargin: ui.gap4
             hoverEnabled: true
-            padding: ui.gap8
+            leftPadding: ui.gap8; rightPadding: ui.gap8
+            topPadding: 0; bottomPadding: 0
+            Keys.onReturnPressed: click()
+            Keys.onEnterPressed: click()
             Accessible.name: qsTr("Search notes")
             ToolTip.visible: hovered
             ToolTip.delay: 450
@@ -430,7 +446,7 @@ Rectangle {
                 anchors.leftMargin: ui.s(8)
                 anchors.verticalCenter: parent.verticalCenter
                 width: ui.iconSize; height: ui.iconSize
-                name: "search"; color: ui.text; opacity: 0.55
+                name: "search"; color: ui.text; opacity: 0.75
             }
             TextInput {
                 id: searchField
@@ -488,7 +504,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: searchField.text.length > 0
                 width: visible ? ui.s(24) : ui.s(6); height: ui.s(24)
-                iconName: "close"; iconColor: ui.text; iconSize: ui.s(12)
+                iconName: "close"; iconColor: ui.text; iconSize: ui.smallIconSize
                 tooltip: qsTr("Clear search")
                 onClicked: searchField.text = ""
             }
@@ -521,6 +537,8 @@ Rectangle {
             id: scroller
             visible: !viewMount.active
             activeFocusOnTab: true
+            Accessible.role: Accessible.Tree
+            Accessible.name: qsTr("Files")
             Keys.onPressed: function(event) {
                 if (event.key === Qt.Key_Escape) {
                     sidebar.dismissed();
@@ -538,7 +556,7 @@ Rectangle {
                 } else if (item && item.expandable &&
                         ((item.expanded && event.key === Qt.Key_Left) || (!item.expanded && event.key === Qt.Key_Right))) {
                     item.toggled();
-                } else return;
+                } else if (!item || !item.openMenu(event)) return;
                 event.accepted = true;
             }
             // The handler outlives delegates recreated on folder expansion.
@@ -831,6 +849,13 @@ Rectangle {
                         indentGuides: true; disclosureColumn: false
                         detail: model.noteCount
                         current: sidebar.library.currentTag === model.tag
+                        activeFocusOnTab: true
+                        keySelected: activeFocus
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                        Keys.onSpacePressed: clicked()
+                        Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
+                        Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
                         onClicked: sidebar.showTag(model.tag)
                     }
                 }

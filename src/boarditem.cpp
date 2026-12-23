@@ -302,6 +302,47 @@ bool read(const QJsonObject &o, Element &e) {
 }
 }
 
+QStringList BoardItem::cardsIn(const QString &path) {
+    QStringList names;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return names;
+    QXmlStreamReader xml(&file);
+    while (!xml.atEnd()) {
+        if (xml.readNext() != QXmlStreamReader::StartElement || xml.name() != QLatin1String("metadata")
+            || xml.attributes().value("id") != QLatin1String("corvus-board")) continue;
+        const auto items = QJsonDocument::fromJson(xml.readElementText().toUtf8()).object()["items"].toArray();
+        for (const auto &value : items) {
+            const auto item = value.toObject();
+            if (item["type"] == QLatin1String("link") && !names.contains(item["text"].toString())) names << item["text"].toString();
+        }
+        break;
+    }
+    return names;
+}
+
+bool BoardItem::renameCards(const QString &path, const QHash<QString, QString> &names) {
+    const auto change = [&](BoardItem &board) {
+        const auto rename = [&](QList<Element> &items) {
+            for (auto &e : items) if (e.type == "link") e.text = names.value(e.text, e.text);
+        };
+        rename(board.m_items);
+        // Undo must not bring the old name back.
+        for (auto &step : board.m_undo) rename(step);
+        for (auto &step : board.m_redo) rename(step);
+        board.touch();
+        return board.save();
+    };
+    for (auto *open : std::as_const(boards()))
+        if (open->m_editable && QFileInfo(open->m_path).canonicalFilePath() == path && open->m_problem.isEmpty()) return change(*open);
+    BoardItem board;
+    board.setPath(path);
+    return board.m_problem.isEmpty() && change(board);
+}
+
+void BoardItem::saveAll() {
+    for (auto *board : std::as_const(boards())) if (board->m_dirty) board->save();
+}
+
 BoardItem::BoardItem(QQuickItem *parent) : QQuickPaintedItem(parent) {
     setAntialiasing(true);
     boards().append(this);
@@ -473,6 +514,9 @@ QByteArray BoardItem::svg() const {
     xml.writeAttribute("width", number(area.width()));
     xml.writeAttribute("height", number(area.height()));
     xml.writeAttribute("viewBox", QStringList{number(area.x()), number(area.y()), number(area.width()), number(area.height())}.join(' '));
+    // What it says, for anyone who meets the picture through a screen reader.
+    xml.writeAttribute("role", "img");
+    xml.writeTextElement("title", summary());
     QJsonArray items;
     for (const auto &e : m_items) items.append(write(e));
     xml.writeStartElement("metadata");
@@ -1102,6 +1146,112 @@ void BoardItem::addNote(const QString &name) {
     push(before);
 }
 
+QString BoardItem::words(const Element &e) const {
+    const QStringList inks{QString(), tr("red"), tr("yellow"), tr("green"), tr("blue"), tr("purple")};
+    const QString kind = e.type == "pen" ? tr("Drawing") : e.type == "marker" ? tr("Highlight") : e.type == "line" ? tr("Line")
+        : e.type == "arrow" ? tr("Arrow") : e.type == "rect" ? tr("Box") : e.type == "ellipse" ? tr("Circle")
+        : e.type == "diamond" ? tr("Diamond") : e.type == "note" ? tr("Sticky note") : e.type == "image" ? tr("Picture")
+        : e.type == "link" ? tr("Card for a note") : tr("Text");
+    QStringList parts{kind};
+    if (isLine(e)) {
+        const auto end = [&](int id) {
+            const int at = id ? indexOf(id) : -1;
+            return at < 0 ? QString() : !m_items[at].text.isEmpty() ? m_items[at].text : words(m_items[at]);
+        };
+        if (const auto from = end(e.from); !from.isEmpty()) parts << tr("from %1").arg(from);
+        if (const auto to = end(e.to); !to.isEmpty()) parts << tr("to %1").arg(to);
+    }
+    if (!e.text.isEmpty()) parts << (e.type == "link" ? noteTitle(e.text) : e.text);
+    if (e.ink) parts << inks[e.ink];
+    if (e.locked) parts << tr("locked");
+    return parts.join(", ");
+}
+
+QString BoardItem::describe() const {
+    if (m_selection.isEmpty()) return summary();
+    if (m_selection.size() > 1) return tr("%1 items selected").arg(m_selection.size());
+    const int at = indexOf(*m_selection.begin());
+    return tr("%1. %2 of %3").arg(words(m_items[at])).arg(at + 1).arg(m_items.size());
+}
+
+QString BoardItem::summary() const {
+    if (m_items.isEmpty()) return tr("Empty board");
+    QStringList texts;
+    for (const auto &e : m_items) if (!e.text.isEmpty()) texts << (e.type == "link" ? noteTitle(e.text) : e.text);
+    const QString count = m_items.size() == 1 ? tr("Board with 1 item") : tr("Board with %1 items").arg(m_items.size());
+    return texts.isEmpty() ? count : count + ": " + texts.join(", ");
+}
+
+// Moves the view just enough to show something.
+void BoardItem::reveal(const QRectF &area) {
+    const QRectF view(m_offset, QSizeF(width(), height()) / m_zoom);
+    const double room = 80 / m_zoom;
+    const QRectF want = area.adjusted(-room, -room, room, room);
+    if (view.contains(want)) return;
+    m_offset += {std::max(0.0, want.right() - view.right()) + std::min(0.0, want.left() - view.left()),
+                 std::max(0.0, want.bottom() - view.bottom()) + std::min(0.0, want.top() - view.top())};
+    emit viewChanged();
+}
+
+void BoardItem::step(int by) {
+    if (m_items.isEmpty()) return;
+    int at = -1;
+    for (int i = 0; i < m_items.size(); ++i)
+        if (m_selection.contains(m_items[i].id)) { at = i; if (by < 0) break; }
+    at = at < 0 ? (by > 0 ? 0 : m_items.size() - 1) : (at + by + m_items.size()) % m_items.size();
+    setTool("select");
+    select({m_items[at].id});
+    reveal(box(m_items[at]));
+}
+
+// Puts down what the tool makes without a pointer, in the first free spot.
+void BoardItem::place() {
+    const QPointF middle = toBoard(QPointF(width(), height()) / 2);
+    if (m_tool == "text") { requestText(0, middle); return; }
+    Element e;
+    e.type = m_tool;
+    if (!isLabelled(e) && !isLine(e)) return;
+    const bool sticky = e.type == "note";
+    const QPointF half = isLine(e) ? QPointF(70, 0) : sticky ? QPointF(80, 80) : QPointF(70, 40);
+    e.id = m_next++;
+    e.ink = sticky && !m_ink ? 2 : m_ink;
+    e.weight = m_weight;
+    e.size = m_sizes[0];
+    e.fill = m_filled && isShape(e);
+    e.dash = m_dashed && !sticky;
+    if (isLine(e)) e.bend = m_bend;
+    e.a = middle - half;
+    e.b = middle + half;
+    const auto taken = [&] {
+        const auto area = QRectF(e.a, e.b).normalized().adjusted(-12, -12, 12, 12);
+        return std::any_of(m_items.cbegin(), m_items.cend(), [&](const Element &o) { return isBox(o) && box(o).intersects(area); });
+    };
+    for (int i = 0; i < 40 && taken(); ++i) { e.a.rx() += half.x() * 2 + 32; e.b.rx() += half.x() * 2 + 32; }
+    const auto before = m_items;
+    m_items << e;
+    setTool("select");
+    select({e.id});
+    push(before);
+    reveal(box(e));
+    if (sticky) requestText(e.id, {});
+}
+
+void BoardItem::stretch(const QPointF &by) {
+    restyle([&](Element &e) {
+        if (!isClosed(e)) return;
+        const auto r = box(e);
+        QSizeF size(std::max(24.0, r.width() + by.x()), std::max(24.0, r.height() + by.y()));
+        // A picture keeps its proportions.
+        if (e.type == "image") {
+            const double scale = by.x() ? size.width() / r.width() : size.height() / r.height();
+            size = r.size() * scale;
+        }
+        e.a = r.topLeft();
+        e.b = e.a + QPointF(size.width(), size.height());
+        makeRoom(e);
+    });
+}
+
 void BoardItem::copyImage(bool all) {
     const auto items = all || m_selection.isEmpty() ? m_items : chosen();
     if (items.isEmpty()) return;
@@ -1158,14 +1308,7 @@ void BoardItem::grow(int side) {
     m_items << e << line;
     select({e.id});
     push(before);
-    const QRectF view(m_offset, QSizeF(width(), height()) / m_zoom);
-    const double room = 80 / m_zoom;
-    const QRectF want = r.adjusted(-room, -room, room, room);
-    if (!view.contains(want)) {
-        m_offset += {std::max(0.0, want.right() - view.right()) + std::min(0.0, want.left() - view.left()),
-                     std::max(0.0, want.bottom() - view.bottom()) + std::min(0.0, want.top() - view.top())};
-        emit viewChanged();
-    }
+    reveal(r);
     requestText(e.id, e.a);
 }
 
@@ -1678,10 +1821,21 @@ void BoardItem::keyReleaseEvent(QKeyEvent *event) {
 bool BoardItem::key(QKeyEvent *event, bool act) {
     const int k = event->key();
     const bool ctrl = event->modifiers() & Qt::ControlModifier, shift = event->modifiers() & Qt::ShiftModifier;
-    if (event->modifiers() & (Qt::AltModifier | Qt::MetaModifier)) return false;
+    const bool alt = event->modifiers() & Qt::AltModifier;
+    if (event->modifiers() & Qt::MetaModifier) return false;
     // Mid-drag only Esc counts: anything else could pull the shape from under it.
     const bool ready = m_mode == Idle || k == Qt::Key_Escape || k == Qt::Key_Space;
     const auto run = [act, ready](auto f) { if (act && ready) f(); return true; };
+    if (alt) {
+        const double by = shift ? 24 : 8;
+        switch (ctrl ? 0 : k) {
+        case Qt::Key_Left: return run([&] { stretch({-by, 0}); });
+        case Qt::Key_Right: return run([&] { stretch({by, 0}); });
+        case Qt::Key_Up: return run([&] { stretch({0, -by}); });
+        case Qt::Key_Down: return run([&] { stretch({0, by}); });
+        }
+        return false;
+    }
     if (ctrl) {
         switch (k) {
         case Qt::Key_Z: return run([&] { shift ? redo() : undo(); });
@@ -1725,6 +1879,15 @@ bool BoardItem::key(QKeyEvent *event, bool act) {
     case Qt::Key_Right: return nudge(step, 0);
     case Qt::Key_Up: return nudge(0, -step);
     case Qt::Key_Down: return nudge(0, step);
+    case Qt::Key_Tab: return run([&] { this->step(shift ? -1 : 1); });
+    case Qt::Key_Backtab: return run([&] { this->step(-1); });
+    case Qt::Key_F6: return run([&] { emit barRequested(); });
+    case Qt::Key_F10: if (!shift) return false; [[fallthrough]];
+    case Qt::Key_Menu: return run([&] {
+        const auto at = picked();
+        emit menuRequested(m_selection.isEmpty() ? QPointF(width(), height()) / 2
+            : QPointF(at["x"].toDouble() + at["width"].toDouble() / 2, at["y"].toDouble() + at["height"].toDouble() / 2));
+    });
     case Qt::Key_I: return run([&] { emit insertRequested("picture"); });
     case Qt::Key_N: return run([&] { emit insertRequested("note"); });
     case Qt::Key_Question: return run([&] { emit helpRequested(); });
@@ -1732,7 +1895,7 @@ bool BoardItem::key(QKeyEvent *event, bool act) {
     case Qt::Key_BracketLeft: return run([&] { arrange(false); });
     case Qt::Key_Space: return run([&] { m_space = true; updateCursor(m_last); });
     case Qt::Key_Return: case Qt::Key_Enter: return run([&] {
-        editText();
+        m_tool == "select" ? editText() : place();
     });
     case Qt::Key_Escape: return run([&] {
         if (m_mode != Idle) {

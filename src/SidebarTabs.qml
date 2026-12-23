@@ -32,13 +32,17 @@ Item {
                 required property var modelData
                 readonly property bool active: tabs.current === modelData.id
                 objectName: "sidebarTab:" + modelData.id
-                width: ui.s(28)
-                height: ui.s(24)
+                width: ui.ic(32)
+                height: ui.iconButton
                 hoverEnabled: true
-                focusPolicy: Qt.NoFocus
+                focusPolicy: Qt.TabFocus
+                Keys.onReturnPressed: click()
+                Keys.onEnterPressed: click()
                 checkable: false
                 Accessible.role: Accessible.PageTab
                 Accessible.name: modelData.title
+                Accessible.selectable: true
+                Accessible.selected: active
                 ToolTip.visible: hovered
                 ToolTip.delay: 450
                 ToolTip.text: modelData.key !== "" ? qsTr("%1 (%2)").arg(modelData.title).arg(modelData.key) : modelData.title
@@ -46,6 +50,8 @@ Item {
                 background: Rectangle {
                     radius: ui.radiusSmall
                     color: tab.active ? ui.selected : tab.hovered ? ui.hover : "transparent"
+                    border.width: tab.visualFocus ? 2 : 0
+                    border.color: ui.accent
                 }
                 contentItem: Item {
                     OutlineIcon {
@@ -53,7 +59,7 @@ Item {
                         width: ui.iconSize; height: ui.iconSize
                         name: tab.modelData.icon
                         color: ui.text
-                        opacity: tab.active || tab.hovered ? 1 : 0.55
+                        opacity: tab.active || tab.hovered ? 1 : 0.75
                     }
                 }
             }

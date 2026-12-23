@@ -150,6 +150,7 @@ Item {
             TextInput {
                 id: searchField
                 objectName: "pdfSearchField"
+                Accessible.name: qsTr("Search in PDF")
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.minimumWidth: 0
@@ -206,8 +207,8 @@ Item {
     }
 
     component Tool: OutlineIconButton {
-        implicitWidth: pane.ui.s(32)
-        implicitHeight: pane.ui.s(32)
+        implicitWidth: pane.ui.dockButton
+        implicitHeight: pane.ui.dockButton
         radius: width / 2
         iconColor: pane.ui.text
         iconSize: pane.ui.iconSize
@@ -268,6 +269,8 @@ Item {
                     id: pageInput
                     TapHandler { onTapped: pageInput.selectAll() }
                     objectName: "referencePageInput"
+                    Accessible.name: qsTr("Page number")
+                    activeFocusOnTab: true
                     anchors.fill: parent
                     horizontalAlignment: TextInput.AlignHCenter
                     verticalAlignment: TextInput.AlignVCenter

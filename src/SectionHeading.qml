@@ -25,6 +25,26 @@ Item {
     readonly property bool hovered: headingHover.hovered
     width: parent ? parent.width : 200
     height: visible ? ui.rowHeight + ui.s(8) : 0
+    activeFocusOnTab: foldable
+    Accessible.role: foldable ? Accessible.Button : Accessible.Heading
+    Accessible.name: text
+    Accessible.expandable: foldable
+    Accessible.expanded: foldable && open
+    Accessible.onPressAction: if (foldable) toggled()
+    Keys.onPressed: event => {
+        if (!foldable || ![Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) return;
+        toggled();
+        event.accepted = true;
+    }
+    Rectangle {
+        anchors.fill: parent
+        anchors.topMargin: ui.s(8)
+        anchors.leftMargin: ui.s(8); anchors.rightMargin: ui.s(8)
+        radius: ui.radiusSmall
+        visible: heading.activeFocus
+        color: ui.selection
+        border.width: 1; border.color: ui.selectionOutline
+    }
 
     HoverHandler { id: headingHover }
 
@@ -49,11 +69,11 @@ Item {
         }
         OutlineIcon {
             visible: heading.foldable
-            Layout.preferredWidth: ui.s(12)
-            Layout.preferredHeight: ui.s(12)
+            Layout.preferredWidth: ui.smallIconSize
+            Layout.preferredHeight: ui.smallIconSize
             name: heading.open ? "chevron-down" : "chevron-right"
             color: ui.text
-            opacity: headingMouse.containsMouse ? 1 : 0.55
+            opacity: headingMouse.containsMouse ? 1 : 0.75
         }
         Item { Layout.fillWidth: true }
         Repeater {
@@ -62,11 +82,11 @@ Item {
                 required property var modelData
                 objectName: "sectionAction:" + modelData.id
                 // Hidden but kept in the layout, so nothing shifts on hover.
-                opacity: heading.hovered || hovered ? 1 : 0
+                opacity: heading.hovered || hovered || visualFocus || heading.activeFocus ? 1 : 0
                 iconName: modelData.icon
                 iconColor: ui.text
-                iconSize: ui.s(12)
-                implicitWidth: ui.s(20); implicitHeight: ui.s(20)
+                iconSize: ui.smallIconSize
+                implicitWidth: ui.smallButton; implicitHeight: ui.smallButton
                 radius: width / 2
                 tooltip: modelData.tooltip
                 onClicked: heading.actionTriggered(modelData.id)
@@ -76,8 +96,8 @@ Item {
             visible: heading.actionIcon !== ""
             iconName: heading.actionIcon
             iconColor: ui.text
-            iconSize: ui.s(12)
-            implicitWidth: ui.s(20); implicitHeight: ui.s(20)
+            iconSize: ui.smallIconSize
+            implicitWidth: ui.smallButton; implicitHeight: ui.smallButton
             radius: width / 2
             tooltip: heading.actionTooltip
             onClicked: heading.actionClicked()

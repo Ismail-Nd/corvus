@@ -12,7 +12,7 @@ MenuItem {
     property string shortcut: ""
     property bool danger: false
 
-    implicitHeight: ui ? ui.s(30) : 30
+    implicitHeight: ui ? Math.max(ui.s(32), ui.iconSize + ui.s(12)) : 32
     implicitWidth: row.implicitWidth + leftPadding + rightPadding
     leftPadding: ui ? ui.gap8 : 8
     rightPadding: ui ? ui.gap12 : 12
@@ -52,6 +52,6 @@ MenuItem {
     background: Rectangle {
         radius: item.ui ? item.ui.s(7) : 7
         color: item.down ? item.ui.pressed : item.highlighted ? item.ui.hoverStrong : "transparent"
-        Behavior on color { ColorAnimation { duration: 90 } }
+        Behavior on color { ColorAnimation { duration: item.ui ? item.ui.ms(90) : 0 } }
     }
 }

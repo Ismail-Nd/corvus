@@ -66,6 +66,10 @@ Item {
         font.pixelSize: coverBand.compact ? coverBand.ui.s(17) : coverBand.pane.scaledSize(32)
         font.weight: Font.DemiBold
     }
+    function place() {
+        save({"cover": cover.cover, "cover-y": Math.round(offset * 1000) / 1000})
+        move.checked = false
+    }
     HoverHandler { id: hover; enabled: coverBand.editable }
     MouseArea {
         anchors.fill: parent
@@ -78,10 +82,7 @@ Item {
         onPositionChanged: mouse => {
             if (pressed) coverBand.offset = Math.max(0, Math.min(1, startPosition + (startY - mouse.y) / height))
         }
-        onReleased: {
-            coverBand.save({"cover": coverBand.cover.cover, "cover-y": Math.round(coverBand.offset * 1000) / 1000})
-            move.checked = false
-        }
+        onReleased: coverBand.place()
     }
     component Action: AbstractButton {
         id: action
@@ -109,9 +110,12 @@ Item {
         anchors.margins: coverBand.ui.gap12
         layoutDirection: Qt.RightToLeft
         spacing: coverBand.ui.gap4
-        visible: coverBand.editable && (hover.hovered || coverBand.repositioning)
+        visible: coverBand.editable
+        // Unseen until pointed at or tabbed to.
+        opacity: hover.hovered || coverBand.repositioning || remove.activeFocus || move.activeFocus || change.activeFocus ? 1 : 0
         Action {
             visible: !coverBand.repositioning
+            id: remove
             objectName: "removeCover"
             text: qsTr("Remove")
             onClicked: coverBand.save({})
@@ -123,9 +127,15 @@ Item {
             text: checked ? qsTr("Drag to reposition · Cancel") : qsTr("Reposition")
             onCheckedChanged: if (checked) coverBand.offset = coverBand.cover["cover-y"] ?? .5
             Keys.onEscapePressed: checked = false
+            // From the keyboard, Up and Down slide the picture and Enter keeps it.
+            Accessible.description: qsTr("Up and Down move the picture, Enter keeps it.")
+            Keys.onUpPressed: event => { event.accepted = checked; if (checked) coverBand.offset = Math.max(0, coverBand.offset - .05) }
+            Keys.onDownPressed: event => { event.accepted = checked; if (checked) coverBand.offset = Math.min(1, coverBand.offset + .05) }
+            Keys.onReturnPressed: if (checked) coverBand.place(); else click()
         }
         Action {
             visible: !coverBand.repositioning
+            id: change
             objectName: "changeCover"
             text: qsTr("Change cover")
             onClicked: coverBand.choose()

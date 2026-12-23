@@ -39,7 +39,10 @@ Dialog {
     closePolicy: Popup.CloseOnEscape
     onRejected: cancelRequested()
 
-    onOpened: saveButton.forceActiveFocus()
+    onOpened: {
+        saveButton.forceActiveFocus();
+        contentItem.Accessible.announce(contentItem.Accessible.description);
+    }
     width: Math.min(420, containerWidth - 48)
     x: Math.round((containerWidth - width) / 2)
     y: Math.round((containerHeight - height) / 2)
@@ -71,6 +74,9 @@ Dialog {
     }
 
     contentItem: Column {
+        Accessible.role: Accessible.Dialog
+        Accessible.name: qsTr("Unsaved changes")
+        Accessible.description: qsTr("Save changes to %1 before closing?").arg(root.fileName)
         spacing: 12
 
         Label {
