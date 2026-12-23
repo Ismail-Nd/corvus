@@ -58,6 +58,10 @@
     "one": "%n h ago",
     "other": "%n h ago"
   },
+  "%n links": {
+    "one": "%n link",
+    "other": "%n links"
+  },
   "%n min ago": {
     "one": "%n min ago",
     "other": "%n min ago"
@@ -111,7 +115,6 @@
   "A note in the templates folder each new day starts from. Leave empty for none.": "A note in the templates folder each new day starts from. Leave empty for none.",
   "A note that stands out": "A note that stands out",
   "A picture from a file": "A picture from a file",
-  "A picture of how notes link. The Links tab of the inspector lists the same links as text.": "A picture of how notes link. The Links tab of the inspector lists the same links as text.",
   "A simple list": "A simple list",
   "About": "About",
   "Accent": "Accent",
@@ -154,8 +157,11 @@
   "Arrow, line": "Arrow, line",
   "Arrows": "Arrows",
   "Arrows and lines": "Arrows and lines",
+  "Arrows go from note to note, Shift and arrows follow links, Enter opens. Type a name to find it.": "Arrows go from note to note, Shift and arrows follow links, Enter opens. Type a name to find it.",
+  "Arrows move · Shift+arrows follow links · Enter opens · Space previews · Type to find": "Arrows move · Shift+arrows follow links · Enter opens · Space previews · Type to find",
   "Arrows, Alt+arrows": "Arrows, Alt+arrows",
   "Ask before moving to the trash": "Ask before moving to the trash",
+  "Attachment": "Attachment",
   "Attachments": "Attachments",
   "Attachments folder": "Attachments folder",
   "Aurora": "Aurora",
@@ -622,6 +628,7 @@
   "No vault": "No vault",
   "Node size": "Node size",
   "None": "None",
+  "Not created yet": "Not created yet",
   "Not saved": "Not saved",
   "Not saved yet": "Not saved yet",
   "Note": "Note",
@@ -857,6 +864,7 @@
   "Tab goes through what is on it, F6 to the tools, question mark lists the keys.": "Tab goes through what is on it, F6 to the tools, question mark lists the keys.",
   "Tab key": "Tab key",
   "Table": "Table",
+  "Tag": "Tag",
   "Tag and its subtags": "Tag and its subtags",
   "Tags": "Tags",
   "Task changed. Refreshing notes…": "Task changed. Refreshing notes…",

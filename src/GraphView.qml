@@ -11,6 +11,13 @@ Rectangle {
     property bool local: false
     property bool expanded: false
     property string section: "filters"
+    readonly property bool keyboardInside: graph.activeFocus
+    function focusGraph(reason) { graph.forceActiveFocus(reason === undefined ? Qt.OtherFocusReason : reason) }
+    function describe(node) {
+        const kind = node.kind === "tag" ? qsTr("Tag") : node.kind === "attachment" ? qsTr("Attachment")
+            : node.kind === "missing" ? qsTr("Not created yet") : ""
+        return [node.title, kind, qsTr("%n links", "", node.links)].filter(part => part).join(", ")
+    }
     function filterNotes() {
         expanded = true
         search.forceActiveFocus()
@@ -36,7 +43,16 @@ Rectangle {
         objectName: view.local ? "localGraph" : "globalGraph"
         Accessible.role: Accessible.Graphic
         Accessible.name: qsTr("Graph")
-        Accessible.description: qsTr("A picture of how notes link. The Links tab of the inspector lists the same links as text.")
+        Accessible.description: qsTr("Arrows go from note to note, Shift and arrows follow links, Enter opens. Type a name to find it.")
+        Accessible.focusable: true
+        Accessible.focused: activeFocus
+        activeFocusOnTab: true
+        property string spoken: ""
+        onSelectionChanged: {
+            const key = selection.key || ""
+            if (key && key !== spoken) Accessible.announce(view.describe(selection))
+            spoken = key
+        }
         anchors.fill: parent
         anchors.bottomMargin: view.local ? view.ui.s(34) : 0
         library: view.library
@@ -156,6 +172,23 @@ Rectangle {
         text: graph.error || qsTr("No matching notes")
         width: parent.width
         horizontalAlignment: Text.AlignHCenter
+    }
+    // The keys, for as long as they are what moves through the graph.
+    Rectangle {
+        objectName: "graphKeys"
+        visible: !view.local && !!graph.selection.key && x + width < zoomIsland.x
+        x: view.ui.gap16
+        anchors.verticalCenter: zoomIsland.verticalCenter
+        width: keys.implicitWidth + view.ui.gap24
+        height: view.ui.rowHeight
+        radius: height / 2
+        color: view.ui.floating
+        border.color: view.ui.outline
+        Caption {
+            id: keys
+            anchors.centerIn: parent
+            text: qsTr("Arrows move · Shift+arrows follow links · Enter opens · Space previews · Type to find")
+        }
     }
     ScaleRow {
         id: depth
@@ -327,6 +360,7 @@ Rectangle {
         }
     }
     Island {
+        id: zoomIsland
         visible: !view.local
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -341,9 +375,9 @@ Rectangle {
             id: zoomRow
             anchors.centerIn: parent
             spacing: view.ui.gap4
-            Pill { text: "−"; onClicked: graph.magnify(0.8) }
+            Pill { text: "−"; Accessible.name: qsTr("Zoom out"); onClicked: graph.magnify(0.8) }
             Caption { text: Math.round(graph.zoom * 100) + "%"; font.family: view.ui.systemFont }
-            Pill { text: "+"; onClicked: graph.magnify(1.25) }
+            Pill { text: "+"; Accessible.name: qsTr("Zoom in"); onClicked: graph.magnify(1.25) }
             Pill { text: qsTr("Fit"); onClicked: graph.fit() }
         }
     }

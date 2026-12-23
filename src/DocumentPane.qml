@@ -109,7 +109,7 @@ Item {
         anchors.fill: parent
         z: 100
         active: win.backend === win.hostWindow.graphDocument
-        onLoaded: if (win.visible) item.forceActiveFocus()
+        onLoaded: if (win.visible) item.focusGraph()
         sourceComponent: GraphView {
             ui: win.ui
             library: win.library
@@ -160,7 +160,7 @@ Item {
             onClosed: { win.boardPath = ""; win.focusEditor(); }
         }
     }
-    function focusEditor() { if (graphLayer.item) graphLayer.item.forceActiveFocus(); else if (boardLayer.item) boardLayer.item.focusBoard(); else if (reader.item) reader.item.focusText(); else editor.forceActiveFocus(); }
+    function focusEditor(reason) { if (graphLayer.item) graphLayer.item.focusGraph(reason); else if (boardLayer.item) boardLayer.item.focusBoard(); else if (reader.item) reader.item.focusText(); else editor.forceActiveFocus(); }
     function openFontPicker() { hostWindow.runCommand("font"); }
     function showShortcuts() { shortcutsDialog.open(); }
     // `length`, when given, selects that much from `position` (a search hit).

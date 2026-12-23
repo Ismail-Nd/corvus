@@ -3161,6 +3161,112 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void walksTheGraphFromTheKeyboard() {
+        QTemporaryDir dir;
+        const auto a = dir.filePath("Alder.md"), b = dir.filePath("Birch.md");
+        writeFile(a, "See [[Birch]] and [[Dogwood]] #trees");
+        writeFile(b, "Forest [[Elm]]");
+        writeFile(dir.filePath("Cedar.md"), "Lone tree");
+        writeFile(dir.filePath("Dogwood.md"), "Shrub");
+        writeFile(dir.filePath("Elm.md"), "Elm");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(a));
+        auto *ws = workspaceOf(notes);
+        const auto press = [&](int key, Qt::KeyboardModifiers modifiers = {}) {
+            QTest::keyClick(notes.window, Qt::Key(key), modifiers);
+        };
+        press(Qt::Key_G, Qt::ControlModifier);
+        QTRY_VERIFY(findInWindow<GraphItem *>(notes.window, "globalGraph"));
+        auto *graph = findInWindow<GraphItem *>(notes.window, "globalGraph");
+        QTRY_COMPARE(graph->count(), 5);
+        QTRY_VERIFY_WITH_TIMEOUT(graph->property("settled").toBool(), 20000);
+        QTRY_VERIFY(graph->hasActiveFocus());
+        const auto on = [&] { return graph->selection().value("title").toString(); };
+        // Nothing is marked until a key is pressed; that shows where it starts.
+        QCOMPARE(on(), QString());
+        press(Qt::Key_Right);
+        QCOMPARE(on(), QString("Alder"));
+        QCOMPARE(graph->selection().value("links").toInt(), 2);
+        // Arrows alone get to every note, and only ever to one that way.
+        const auto place = [&] {
+            for (int i = 0; i < graph->count(); ++i)
+                if (graph->titleAt(i) == on()) return graph->nodePosition(i);
+            return QPointF();
+        };
+        QHash<QString, QString> cameFrom;
+        QStringList queue{on()}, seen{on()};
+        const QList<QPair<int, QPointF>> ways{{Qt::Key_Right, {1, 0}}, {Qt::Key_Left, {-1, 0}}, {Qt::Key_Down, {0, 1}}, {Qt::Key_Up, {0, -1}}};
+        while (!queue.isEmpty()) {
+            const auto from = queue.takeFirst();
+            for (const auto &[key, way] : ways) {
+                typeInto(notes.window, from);
+                QCOMPARE(on(), from);
+                const auto start = place();
+                press(key);
+                if (on() != from) QVERIFY(QPointF::dotProduct(place() - start, way) > 0);
+                if (!seen.contains(on())) { seen << on(); queue << on(); }
+            }
+        }
+        QCOMPARE(seen.size(), 5);
+        // With Shift they keep to the links: Elm has only Birch.
+        for (const auto &[key, way] : ways) {
+            typeInto(notes.window, "Elm");
+            press(key, Qt::ShiftModifier);
+            QVERIFY(on() == "Elm" || on() == "Birch");
+        }
+        // Home, zoom about the selection, and moving a note.
+        press(Qt::Key_Home);
+        QCOMPARE(on(), QString("Alder"));
+        const auto still = place();
+        const double zoom = graph->zoom();
+        press(Qt::Key_Plus);
+        QVERIFY(graph->zoom() > zoom);
+        QVERIFY((place() - still).manhattanLength() < 1);
+        press(Qt::Key_Left, Qt::ControlModifier);
+        QTRY_VERIFY(place().x() < still.x() - 10);
+        press(Qt::Key_0);
+        // F6 leaves and comes back to the same note; Tab goes to the controls.
+        typeInto(notes.window, "Bir");
+        QCOMPARE(on(), QString("Birch"));
+        press(Qt::Key_F6);
+        QVERIFY(!graph->hasActiveFocus());
+        QCOMPARE(on(), QString());
+        press(Qt::Key_F6, Qt::ShiftModifier);
+        QVERIFY(graph->hasActiveFocus());
+        QCOMPARE(on(), QString("Birch"));
+        press(Qt::Key_Tab);
+        QCOMPARE(notes.window->activeFocusItem()->objectName(), QString("graphControls"));
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(graph->hasActiveFocus());
+        const auto shots = qEnvironmentVariable("CORVUS_SHOTS");
+        if (!shots.isEmpty()) { QTest::qWait(300); notes.window->grabWindow().save(shots + "/graph.png"); }
+        // Space previews, Enter opens, Ctrl+Enter opens a tab beside it.
+        auto *preview = notes.window->property("pagePreview").value<QObject *>();
+        press(Qt::Key_Space);
+        QTRY_VERIFY(preview->property("visible").toBool());
+        QVERIFY(graph->hasActiveFocus());
+        press(Qt::Key_Home);
+        QTRY_VERIFY(!preview->property("visible").toBool());
+        typeInto(notes.window, "Birch");
+        const int before = ws->rowCount();
+        press(Qt::Key_Return, Qt::ControlModifier);
+        QTRY_COMPARE(notes.currentPath(), b);
+        QCOMPARE(ws->rowCount(), before + 1);
+        // The small graph in the inspector takes the same keys.
+        QVERIFY(QMetaObject::invokeMethod(notes.window, "showPanelTab", Q_ARG(QVariant, "info")));
+        QTRY_VERIFY(findInWindow<GraphItem *>(notes.window, "localGraph"));
+        auto *local = findInWindow<GraphItem *>(notes.window, "localGraph");
+        QTRY_COMPARE(local->count(), 3);
+        local->forceActiveFocus(Qt::TabFocusReason);
+        QCOMPARE(local->selection().value("title").toString(), QString("Birch"));
+        typeInto(notes.window, "Alder");
+        if (!shots.isEmpty()) { QTest::qWait(300); notes.window->grabWindow().save(shots + "/local.png"); }
+        press(Qt::Key_Return);
+        QTRY_COMPARE(notes.currentPath(), a);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void settlesGraphLayoutAndPreservesPins() {
         GraphData graph;
         for (int i = 0; i < 48; ++i) {

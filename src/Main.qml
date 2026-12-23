@@ -271,8 +271,8 @@ ApplicationWindow {
         }
     }
 
-    function focusEditor() {
-        if (activePane) activePane.focusEditor();
+    function focusEditor(reason) {
+        if (activePane) activePane.focusEditor(reason);
     }
     // Where the keyboard was in the window itself, for when a sheet closes.
     property Item lastFocus: null
@@ -302,7 +302,7 @@ ApplicationWindow {
         }
         for (let i = 1; i <= areas.length; ++i) {
             const area = areas[((at < 0 && step < 0 ? 0 : at) + step * i + areas.length * 2) % areas.length];
-            if (area === documents) { focusEditor(); return; }
+            if (area === documents) { focusEditor(Qt.TabFocusReason); return; }
             if (area === sidebarIsland && sidebar.focusTree()) return;
             const item = area.nextItemInFocusChain(true);
             if (item && within(item, area)) { item.forceActiveFocus(Qt.TabFocusReason); return; }

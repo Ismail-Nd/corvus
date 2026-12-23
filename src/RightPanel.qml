@@ -950,6 +950,9 @@ Rectangle {
                         onToggled: panel.graphOpen = !panel.graphOpen
                     }
                     Loader {
+                        id: localGraphLoader
+                        readonly property bool holdsFocus: !!item && item.keyboardInside
+                        onHoldsFocusChanged: if (holdsFocus) panel.ensureVisible(infoFlick, localGraphLoader)
                         x: panel.ui.gap8
                         width: parent.width - 2 * x
                         height: active ? panel.ui.s(230) : 0

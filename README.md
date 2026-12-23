@@ -44,7 +44,7 @@ The first run carries over settings, history and each vault's `.omawrite` folder
 
 ## Accessibility
 
-`F6` and `Shift+F6` go between the note, the sidebar, the note list and the inspector; `Tab` and the arrows work inside each, and `Menu` or `Shift+F10` opens a row's menu. A board can be drawn from the keyboard: pick a tool by its letter, `Enter` puts it down, `Tab` goes from item to item, and arrows move or, with `Alt`, resize. Controls, rows and board items carry names for screen readers. Settings › Appearance › Accessibility has larger icons, higher contrast and reduced motion. The graph is still only a picture; the inspector lists the same links as text.
+`F6` and `Shift+F6` go between the note, the sidebar, the note list and the inspector; `Tab` and the arrows work inside each, and `Menu` or `Shift+F10` opens a row's menu. A board can be drawn from the keyboard: pick a tool by its letter, `Enter` puts it down, `Tab` goes from item to item, and arrows move or, with `Alt`, resize. Controls, rows and board items carry names for screen readers. Settings › Appearance › Accessibility has larger icons, higher contrast and reduced motion. In the graph, arrows go from note to note, `Shift` and arrows follow links, `Enter` opens (`Ctrl+Enter` in a new tab), `Space` previews, `Home` returns to the current note, `Ctrl` and arrows move a note, `+`, `-` and `0` zoom, and typing a name finds it.
 
 ## Shortcuts
 

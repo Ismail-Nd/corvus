@@ -58,6 +58,10 @@
     "one": "for %n t. siden",
     "other": "for %n t. siden"
   },
+  "%n links": {
+    "one": "%n link",
+    "other": "%n links"
+  },
   "%n min ago": {
     "one": "for %n min. siden",
     "other": "for %n min. siden"
@@ -111,7 +115,6 @@
   "A note in the templates folder each new day starts from. Leave empty for none.": "En note i skabelonmappen, som hver ny dag starter fra. Lad feltet stå tomt for ingen.",
   "A note that stands out": "En note, der skiller sig ud",
   "A picture from a file": "Et billede fra en fil",
-  "A picture of how notes link. The Links tab of the inspector lists the same links as text.": "Et billede af, hvordan noter er forbundet. Fanen Links i sidepanelet viser de samme links som tekst.",
   "A simple list": "En enkel liste",
   "About": "Om",
   "Accent": "Accentfarve",
@@ -154,8 +157,11 @@
   "Arrow, line": "Pil, linje",
   "Arrows": "Pile",
   "Arrows and lines": "Pile og linjer",
+  "Arrows go from note to note, Shift and arrows follow links, Enter opens. Type a name to find it.": "Piletaster går fra note til note, Skift og piletaster følger links, Enter åbner. Skriv et navn for at finde det.",
+  "Arrows move · Shift+arrows follow links · Enter opens · Space previews · Type to find": "Piletaster flytter · Skift+pile følger links · Enter åbner · Mellemrum viser · Skriv for at finde",
   "Arrows, Alt+arrows": "Pile, Alt+pile",
   "Ask before moving to the trash": "Spørg før flytning til papirkurven",
+  "Attachment": "Vedhæftning",
   "Attachments": "Vedhæftninger",
   "Attachments folder": "Mappe til vedhæftninger",
   "Aurora": "Nordlys",
@@ -622,6 +628,7 @@
   "No vault": "Ingen notemappe",
   "Node size": "Punktstørrelse",
   "None": "Ingen",
+  "Not created yet": "Ikke oprettet endnu",
   "Not saved": "Ikke gemt",
   "Not saved yet": "Ikke gemt endnu",
   "Note": "Note",
@@ -857,6 +864,7 @@
   "Tab goes through what is on it, F6 to the tools, question mark lists the keys.": "Tab går gennem indholdet, F6 går til værktøjerne, og spørgsmålstegn viser tasterne.",
   "Tab key": "Tabulatortast",
   "Table": "Tabel",
+  "Tag": "Tag",
   "Tag and its subtags": "Tag og dets undertags",
   "Tags": "Tags",
   "Task changed. Refreshing notes…": "Opgaven er ændret. Opdaterer noter…",

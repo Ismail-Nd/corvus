@@ -2,6 +2,7 @@
 
 #include <QGuiApplication>
 #include <QHoverEvent>
+#include <QKeyEvent>
 #include <QPainter>
 #include <QQuickWindow>
 #include <QSGGeometryNode>
@@ -27,7 +28,12 @@ GraphItem::GraphItem(QQuickItem *parent) : QQuickItem(parent), m_worker(new Grap
         if (changed) {
             hover(-1);
             m_pressed = -1;
+            m_selected = -1;
+            for (int i = 0; i < count() && m_selected < 0; ++i)
+                if (m_graph.nodes.at(i).key == m_selectedKey)
+                    m_selected = i;
             emit graphChanged();
+            emit selectionChanged();
         }
         if (m_settled != settled) {
             m_settled = settled;
@@ -119,7 +125,9 @@ void GraphItem::zoomAt(double factor, QPointF point) {
     update();
 }
 
-void GraphItem::magnify(double factor) { zoomAt(factor, boundingRect().center()); }
+void GraphItem::magnify(double factor) {
+    zoomAt(factor, selected() >= 0 ? nodePosition(selected()) : boundingRect().center());
+}
 
 int GraphItem::hit(QPointF position) const {
     int index = -1;
@@ -147,6 +155,10 @@ void GraphItem::hover(int index) {
 }
 
 void GraphItem::hoverMoveEvent(QHoverEvent *event) {
+    // Notes moving under a resting pointer do not take over from the keys.
+    if (m_keyboard && event->position() == m_pointer)
+        return;
+    m_pointer = event->position();
     hover(hit(event->position()));
     const auto path = m_hover >= 0 && m_graph.nodes.at(m_hover).kind == GraphData::Note
                       ? m_graph.nodes.at(m_hover).key : QString();
@@ -164,6 +176,13 @@ void GraphItem::mousePressEvent(QMouseEvent *event) {
     m_origin = m_offset;
     m_pressed = hit(m_start);
     m_drag = false;
+    m_keyboard = false;
+    if (m_pressed >= 0) {
+        m_selected = m_pressed;
+        m_selectedKey = m_graph.nodes.at(m_pressed).key;
+    }
+    emit selectionChanged();
+    update();
     emit preview({}, {}, 0);
 }
 
@@ -194,6 +213,167 @@ void GraphItem::mouseReleaseEvent(QMouseEvent *event) {
 void GraphItem::wheelEvent(QWheelEvent *event) {
     zoomAt(std::pow(1.15, event->angleDelta().y() / 120.), event->position());
     event->accept();
+}
+
+QVariantMap GraphItem::selection() const {
+    if (selected() < 0)
+        return {};
+    static const QStringList kinds{"note", "tag", "missing", "attachment"};
+    const auto &node = m_graph.nodes.at(m_selected);
+    int links = 0;
+    for (const auto edge : std::as_const(m_graph.edges))
+        links += edge.from == m_selected || edge.to == m_selected;
+    return {{"title", node.title}, {"kind", kinds.at(node.kind)}, {"links", links}, {"key", node.key}};
+}
+
+void GraphItem::select(int index) {
+    if (index < 0)
+        return;
+    m_selected = index;
+    m_selectedKey = m_graph.nodes.at(index).key;
+    // Bring it well inside the view, moving no more than that takes.
+    const auto at = nodePosition(index);
+    const double x = std::min(56., width() / 4), y = std::min(56., height() / 4);
+    const QPointF to(qBound(x, at.x(), width() - x), qBound(y, at.y(), height() - y));
+    if (!m_fit && to != at)
+        m_offset += to - at;
+    emit selectionChanged();
+    update();
+}
+
+// The keys take over from the pointer, starting at the note the graph was
+// opened from, or the one with the most links.
+void GraphItem::lead() {
+    m_keyboard = true;
+    hover(-1);
+    int start = m_selected;
+    for (int i = 0; i < count() && start < 0; ++i)
+        if (m_graph.nodes.at(i).key == m_current)
+            start = i;
+    if (start < 0 && count())
+        start = int(std::max_element(m_graph.nodes.cbegin(), m_graph.nodes.cend(),
+                                     [](const auto &a, const auto &b) { return a.degree < b.degree; })
+                    - m_graph.nodes.cbegin());
+    select(start);
+}
+
+// The nearest one that way, counting distance to the side double. Whatever
+// lies mostly to the side is taken only when nothing is straighter ahead.
+int GraphItem::toward(QPointF direction, bool linked) const {
+    QList<bool> allowed(count(), !linked);
+    if (linked)
+        for (const auto edge : std::as_const(m_graph.edges)) {
+            if (edge.from == m_selected) allowed[edge.to] = true;
+            if (edge.to == m_selected) allowed[edge.from] = true;
+        }
+    int best = -1;
+    bool ahead = false;
+    double least = 0;
+    for (int i = 0; i < count(); ++i) {
+        if (i == m_selected || !allowed[i])
+            continue;
+        const auto d = m_positions.at(i) - m_positions.at(m_selected);
+        const double along = QPointF::dotProduct(d, direction);
+        if (along <= 0)
+            continue;
+        const double side = std::abs(d.x() * direction.y() - d.y() * direction.x());
+        const bool straight = side <= along * 1.5;
+        const double cost = along + 2 * side;
+        if (best < 0 || (straight && !ahead) || (straight == ahead && cost < least)) {
+            best = i;
+            ahead = straight;
+            least = cost;
+        }
+    }
+    return best;
+}
+
+// The next title that starts with the text, or else holds it.
+int GraphItem::titled(const QString &text) const {
+    // A second letter narrows the search, so it may stay where it is.
+    const int first = std::max(0, m_selected) + (text.size() == 1 ? 1 : 0);
+    for (const bool within : {false, true})
+        for (int i = 0; i < count(); ++i) {
+            const int at = (first + i) % count();
+            const auto &title = m_graph.nodes.at(at).title;
+            if (within ? title.contains(text, Qt::CaseInsensitive) : title.startsWith(text, Qt::CaseInsensitive))
+                return at;
+        }
+    return -1;
+}
+
+void GraphItem::keyPressEvent(QKeyEvent *event) {
+    const auto modifiers = event->modifiers() & ~Qt::KeypadModifier;
+    const int key = event->key();
+    const QPointF direction(key == Qt::Key_Right ? 1 : key == Qt::Key_Left ? -1 : 0,
+                            key == Qt::Key_Down ? 1 : key == Qt::Key_Up ? -1 : 0);
+    const bool arrow = !direction.isNull()
+        && (modifiers == Qt::NoModifier || modifiers == Qt::ShiftModifier || modifiers == Qt::ControlModifier);
+    const bool enter = (key == Qt::Key_Return || key == Qt::Key_Enter)
+        && (modifiers == Qt::NoModifier || modifiers == Qt::ControlModifier);
+    const bool home = key == Qt::Key_Home && modifiers == Qt::NoModifier;
+    const QString text = modifiers & ~Qt::ShiftModifier ? QString() : event->text();
+    const bool letter = !text.isEmpty() && text.at(0).isPrint();
+    if (!count() || (!arrow && !enter && !home && !letter)) {
+        event->ignore();
+        return;
+    }
+    const bool fresh = selected() < 0 || m_hover >= 0;
+    if (fresh)
+        lead();
+    const bool typing = !m_typed.isEmpty() && m_typing.isValid() && m_typing.elapsed() < 1000;
+    if (!letter || !typing)
+        m_typed.clear();
+    const auto &node = m_graph.nodes.at(m_selected);
+    const bool note = node.kind == GraphData::Note;
+    if (letter && !typing && text == " ") {
+        if (note)
+            emit preview(node.key, nodePosition(m_selected), Qt::ControlModifier);
+        return;
+    }
+    emit preview({}, {}, 0);
+    if (enter) {
+        if (note && !fresh)
+            emit activated(QUrl::fromLocalFile(node.key), modifiers == Qt::ControlModifier);
+    } else if (home) {
+        for (int i = 0; i < count(); ++i)
+            if (m_graph.nodes.at(i).key == m_current)
+                select(i);
+    } else if (arrow && modifiers == Qt::ControlModifier) {
+        m_fit = false;
+        const auto point = m_positions.at(m_selected) + direction * (24 / m_zoom);
+        QMetaObject::invokeMethod(m_worker, [w = m_worker, key = node.key, point] { w->pin(key, point); });
+    } else if (arrow) {
+        // The first press only shows where the keys are.
+        if (!fresh)
+            select(toward(direction, modifiers == Qt::ShiftModifier));
+    } else if (!typing && (text == "+" || text == "=")) {
+        magnify(1.25);
+    } else if (!typing && text == "-") {
+        magnify(0.8);
+    } else if (!typing && text == "0") {
+        fit();
+    } else {
+        m_typed += text;
+        m_typing.start();
+        select(titled(m_typed));
+    }
+}
+
+void GraphItem::focusInEvent(QFocusEvent *event) {
+    QQuickItem::focusInEvent(event);
+    if (event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason)
+        lead();
+    emit selectionChanged();
+    update();
+}
+
+void GraphItem::focusOutEvent(QFocusEvent *event) {
+    QQuickItem::focusOutEvent(event);
+    m_typed.clear();
+    emit preview({}, {}, 0);
+    emit selectionChanged();
+    update();
 }
 
 namespace {
@@ -284,6 +464,7 @@ QSGNode *GraphItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     delete old;
     if (!count() || width() < 1 || height() < 1)
         return nullptr;
+    const int lit = this->lit();
     const auto ink = m_display.value("ink", QColor(Qt::gray)).value<QColor>();
     const auto accent = m_display.value("accent", QColor(Qt::blue)).value<QColor>();
     const auto lineWidth = m_display.value("width", 1).toDouble();
@@ -293,7 +474,7 @@ QSGNode *GraphItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     const auto dpr = window()->effectiveDevicePixelRatio();
     QImage image;
     QPainter painter;
-    if (software || m_hover >= 0 || opacityFactor > 0) {
+    if (software || lit >= 0 || opacityFactor > 0) {
         image = QImage((size() * dpr).toSize(), QImage::Format_ARGB32_Premultiplied);
         image.setDevicePixelRatio(dpr);
         image.fill(Qt::transparent);
@@ -302,17 +483,17 @@ QSGNode *GraphItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     }
     Batch batch(software ? &painter : nullptr, count());
     QList<bool> highlighted(count(), false);
-    if (m_hover >= 0)
-        highlighted[m_hover] = true;
+    if (lit >= 0)
+        highlighted[lit] = true;
     const auto bounds = boundingRect();
     for (const auto edge : std::as_const(m_graph.edges)) {
-        const bool hot = edge.from == m_hover || edge.to == m_hover;
+        const bool hot = edge.from == lit || edge.to == lit;
         if (hot)
             highlighted[edge.from] = highlighted[edge.to] = true;
         const auto a = nodePosition(edge.from), b = nodePosition(edge.to);
         if (!bounds.intersects(QRectF(a, b).normalized().adjusted(-2, -2, 2, 2)))
             continue;
-        const auto color = hot ? graphColor(accent, 0.6) : graphColor(ink, m_hover < 0 ? 0.12 : 0.025);
+        const auto color = hot ? graphColor(accent, 0.6) : graphColor(ink, lit < 0 ? 0.12 : 0.025);
         batch.line(a, b, lineWidth, color);
         if (arrows) {
             const auto delta = b - a;
@@ -334,13 +515,17 @@ QSGNode *GraphItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
             continue;
         const auto &node = m_graph.nodes.at(i);
         const bool current = node.key == m_current;
-        const auto color = highlighted[i] || current ? accent : m_hover >= 0 ? graphColor(ink, 0.15)
+        const auto color = highlighted[i] || current ? accent : lit >= 0 ? graphColor(ink, 0.15)
             : node.color.isValid() ? node.color : graphColor(ink, 0.55);
         batch.circle(p, r, color, node.kind == GraphData::Missing);
         if (current)
             batch.circle(p, r + 4, accent, true);
-        if (highlighted[i] || (m_hover < 0 && opacityFactor > 0)) {
-            if (i == m_hover || current)
+        if (i == selected()) {
+            batch.circle(p, r + 7, ink, true);
+            batch.circle(p, r + 8, ink, true);
+        }
+        if (highlighted[i] || (lit < 0 && opacityFactor > 0)) {
+            if (i == lit || current)
                 labels.prepend(i);
             else
                 labels.append(i);
@@ -353,17 +538,18 @@ QSGNode *GraphItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
         QFont font(m_display.value("family").toString());
         font.setPixelSize(m_display.value("pixels", 11).toInt());
         painter.setFont(font);
-        painter.setPen(graphColor(ink, m_hover >= 0 ? 0.9 : opacityFactor * 0.65));
+        painter.setPen(graphColor(ink, lit >= 0 ? 0.9 : opacityFactor * 0.65));
         const QFontMetrics metrics(font);
         QRegion taken;
         int printed = 0;
         for (int i : std::as_const(labels)) {
             const auto title = metrics.elidedText(m_graph.nodes.at(i).title, Qt::ElideRight, 150);
             const auto pos = nodePosition(i);
+            const double clear = radius(i) + (i == selected() ? 11 : 4);
             auto rect = QRect(0, 0, metrics.horizontalAdvance(title) + 4, metrics.height() + 2);
-            rect.moveTopLeft({qRound(pos.x() - rect.width() / 2.), qRound(pos.y() + radius(i) + 4)});
+            rect.moveTopLeft({qRound(pos.x() - rect.width() / 2.), qRound(pos.y() + clear)});
             if (rect.bottom() > height())
-                rect.moveBottom(qRound(pos.y() - radius(i) - 4));
+                rect.moveBottom(qRound(pos.y() - clear));
             rect.moveLeft(qBound(0, rect.left(), std::max(0, int(width()) - rect.width())));
             if (taken.intersects(rect))
                 continue;
