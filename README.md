@@ -85,9 +85,9 @@ The first run carries over settings, history and each vault's `.omawrite` folder
 In the unsaved-changes dialog, `Alt` with the underlined letter chooses Cancel, Discard or Save.
 
 Once a document has been saved to a file, edits are auto-saved to that file a
-moment after you stop typing, so `Ctrl+S` is rarely needed. Untitled drafts are
-never auto-saved — they wait for an explicit save so Corvus never picks a file
-name for you. Unsaved drafts are recovered after an abnormal exit. Corvus also
+moment after you stop typing, so `Ctrl+S` is rarely needed. A new note saves itself in the
+notes folder, named by its first line; without a notes folder it waits for an
+explicit save. Unsaved drafts are recovered after an abnormal exit. Corvus also
 watches open files and warns before an external change can replace local work;
 auto-save pauses until you reload, keep your version, or save. A recovered draft
 is never auto-saved over its file — save it to keep it.
