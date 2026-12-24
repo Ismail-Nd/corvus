@@ -4,6 +4,7 @@
 #include "atomicrename.h"
 #include "backend.h"
 #include "snapshots.h"
+#include <climits>
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QTextDocument>
@@ -74,7 +75,7 @@ void Workspace::append(Backend *document, const QUrl &url, int pane, bool activa
     const auto kind = url == QUrl("corvus:home") ? QStringLiteral("home") : referenceKind(url);
     if (!kind.isEmpty() && kind != "home")
         document->setFileUrl(url); // A reference never attaches a text document or loads bytes as text.
-    m_tabs.append({document, kind.isEmpty() ? url : QUrl(), pane, false, kind});
+    m_tabs.append({document, kind.isEmpty() ? url : QUrl(), pane, false, kind, 0, m_newNoteFolder});
     m_panes[pane].active = row;
     endInsertRows();
     const auto changed = [this, document] {
@@ -302,6 +303,7 @@ void Workspace::removeTab(int row) {
         --m_active;
     else if (m_active == row)
         m_active = -1;
+    pruneGroups();
     endRemoveRows();
     // The first backend owns the workspace and must live as long as the window.
     if (b != parent())
@@ -848,11 +850,30 @@ QVariantList Workspace::panes() const {
     QVariantList result;
     for (int i = 0; i < m_panes.size(); ++i) {
         QVariantList rows;
+        QVariantList groups;
+        QSet<int> seen;
         for (bool pinned : {true, false})
-            for (int j = 0; j < m_tabs.size(); ++j)
-                if (m_tabs[j].pane == i && m_tabs[j].pinned == pinned)
+            for (int j = 0; j < m_tabs.size(); ++j) {
+                if (m_tabs[j].pane != i || m_tabs[j].pinned != pinned || seen.contains(m_tabs[j].group))
+                    continue;
+                const int id = m_tabs[j].group;
+                if (!id) {
                     rows.append(j);
-        result.append(QVariantMap{{"tabs", rows}, {"active", m_panes[i].active},
+                    continue;
+                }
+                // A group keeps together, where its first tab is.
+                seen.insert(id);
+                QVariantList members;
+                for (int k = j; k < m_tabs.size(); ++k)
+                    if (m_tabs[k].pane == i && m_tabs[k].group == id)
+                        members.append(k);
+                rows += members;
+                for (const auto &group : m_groups)
+                    if (group.id == id)
+                        groups.append(QVariantMap{{"id", id}, {"name", group.name}, {"color", group.color},
+                                                  {"folded", group.folded}, {"tabs", members}});
+            }
+        result.append(QVariantMap{{"tabs", rows}, {"groups", groups}, {"active", m_panes[i].active},
                                   {"home", m_panes[i].active >= 0 && m_tabs.at(m_panes[i].active).reference == "home"},
                                   {"activePinned", m_panes[i].active >= 0 && m_tabs.at(m_panes[i].active).pinned},
                                   {"stacked", m_panes[i].stacked}});
@@ -912,6 +933,9 @@ void Workspace::repairPanes() {
 void Workspace::moveTab(int row, int pane) {
     if (row < 0 || row >= rowCount() || pane < 0 || pane >= m_panes.size())
         return;
+    if (m_tabs[row].pane != pane)
+        m_tabs[row].group = 0;
+    pruneGroups();
     m_tabs[row].pane = pane;
     m_active = row;
     repairPanes();
@@ -948,6 +972,8 @@ void Workspace::togglePin(int row) {
     if (row < 0 || row >= rowCount())
         return;
     m_tabs[row].pinned = !m_tabs[row].pinned;
+    m_tabs[row].group = 0;
+    pruneGroups();
     emit dataChanged(index(row), index(row), {PinnedRole});
     emit panesChanged();
 }
@@ -956,6 +982,114 @@ void Workspace::toggleStacked() {
     auto &pane = m_panes[activePane()];
     pane.stacked = !pane.stacked;
     emit panesChanged();
+}
+
+Workspace::Group *Workspace::group(int id) {
+    for (auto &group : m_groups)
+        if (group.id == id)
+            return &group;
+    return nullptr;
+}
+
+void Workspace::pruneGroups() {
+    m_groups.removeIf([this](const Group &group) {
+        return std::none_of(m_tabs.cbegin(), m_tabs.cend(), [&](const Tab &tab) { return tab.group == group.id; });
+    });
+}
+
+int Workspace::groupTab(int row, int id) {
+    if (row < 0 || row >= rowCount() || (id && !group(id)))
+        return 0;
+    auto &tab = m_tabs[row];
+    if (!id) {
+        // The colour the fewest groups wear yet.
+        int color = 0, least = INT_MAX;
+        for (int c = 0; c < 6; ++c) {
+            const int uses = std::count_if(m_groups.cbegin(), m_groups.cend(), [c](const Group &g) { return g.color == c; });
+            if (uses < least) { least = uses; color = c; }
+        }
+        id = ++m_lastGroup;
+        m_groups.append({id, {}, color});
+    } else {
+        for (const auto &other : std::as_const(m_tabs))
+            if (other.group == id && other.pane != tab.pane) {
+                moveTab(row, other.pane);
+                break;
+            }
+    }
+    m_tabs[row].group = id;
+    m_tabs[row].pinned = false;
+    pruneGroups();
+    emit dataChanged(index(row), index(row), {PinnedRole});
+    emit panesChanged();
+    return id;
+}
+
+void Workspace::ungroupTab(int row) {
+    if (row < 0 || row >= rowCount() || !m_tabs[row].group)
+        return;
+    m_tabs[row].group = 0;
+    pruneGroups();
+    emit panesChanged();
+}
+
+void Workspace::dissolveGroup(int id) {
+    for (auto &tab : m_tabs)
+        if (tab.group == id)
+            tab.group = 0;
+    pruneGroups();
+    emit panesChanged();
+}
+
+void Workspace::editGroup(int id, const QString &name, int color) {
+    if (auto *g = group(id)) {
+        g->name = name.simplified().left(60);
+        g->color = qBound(0, color, 5);
+        emit panesChanged();
+    }
+}
+
+void Workspace::toggleGroup(int id) {
+    if (auto *g = group(id)) {
+        g->folded = !g->folded;
+        emit panesChanged();
+    }
+}
+
+bool Workspace::nameFree(const QString &path, const QString &name) const {
+    const QFileInfo target(QFileInfo(path).absoluteDir().filePath(name + ".md"));
+    return !target.exists() || target.canonicalFilePath() == QFileInfo(path).canonicalFilePath();
+}
+
+bool Workspace::saveDraft(int row, const QString &title) {
+    if (row < 0 || row >= rowCount() || m_folder.isEmpty() || !m_tabs[row].reference.isEmpty()
+            || !documentAt(row)->fileUrl().isEmpty() || !documentAt(row)->m_document)
+        return false;
+    const QDir root(folderPath());
+    QString directory = QDir::cleanPath(root.filePath(m_tabs[row].draftFolder));
+    // Links must not lead a note out of the folder.
+    if ((directory != root.path() && !directory.startsWith(root.path() + '/')) || !QDir().mkpath(directory)
+            || (QFileInfo(directory).canonicalFilePath() + '/').startsWith(root.canonicalPath() + '/') == false)
+        directory = root.path();
+    for (int i = 1; i < 10000; ++i) {
+        const QString path = QDir(directory).filePath(title + (i == 1 ? QString() : QString(" %1").arg(i)) + ".md");
+        QFile claim(path);
+        if (!claim.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            if (claim.exists())
+                continue;
+            break;
+        }
+        claim.close();
+        documentAt(row)->saveTo(QUrl::fromLocalFile(path));
+        if (documentAt(row)->fileUrl().isEmpty()) {
+            claim.remove();
+            return false;
+        }
+        refresh();
+        return true;
+    }
+    error(tr("Could not create the note."));
+    return false;
 }
 
 void Workspace::syncEditors(Backend *source, bool saved) {
@@ -1018,9 +1152,12 @@ QJsonObject Workspace::layoutState() const {
         const auto url = tab.pending.isEmpty() ? tab.document->fileUrl() : tab.pending;
         if (url.isLocalFile() || tab.reference == "home")
             tabs.append(QJsonObject{{"home", tab.reference == "home"}, {"path", url.toLocalFile()}, {"pane", tab.pane}, {"pin", tab.pinned},
-                                    {"selected", m_panes.at(tab.pane).active == i}});
+                                    {"selected", m_panes.at(tab.pane).active == i}, {"group", tab.group}});
     }
-    return {{"tabs", tabs}, {"tree", m_tree}, {"stacked", stacked}, {"focus", activePane()}};
+    QJsonArray groups;
+    for (const auto &group : m_groups)
+        groups.append(QJsonObject{{"id", group.id}, {"name", group.name}, {"color", group.color}, {"folded", group.folded}});
+    return {{"tabs", tabs}, {"groups", groups}, {"tree", m_tree}, {"stacked", stacked}, {"focus", activePane()}};
 }
 
 void Workspace::saveSession() const {
@@ -1084,6 +1221,13 @@ QVariantMap Workspace::applyLayout(const QJsonObject &layout) {
     m_tree = layout["tree"];
     for (const auto flag : stacked)
         m_panes.append(Pane{-1, flag.toBool()});
+    m_groups.clear();
+    QHash<int, int> groups;
+    for (const auto value : layout["groups"].toArray()) {
+        const auto item = value.toObject();
+        groups[item["id"].toInt()] = ++m_lastGroup;
+        m_groups.append({m_lastGroup, item["name"].toString(), qBound(0, item["color"].toInt(), 5), item["folded"].toBool()});
+    }
     bool hasHome = false;
     QMap<int, int> selected;
     for (const auto value : layout["tabs"].toArray()) {
@@ -1097,7 +1241,8 @@ QVariantMap Workspace::applyLayout(const QJsonObject &layout) {
         hasHome |= home;
         createTab(home ? QUrl("corvus:home") : QUrl::fromLocalFile(path), pane);
         if (item["pin"].toBool())
-            togglePin(m_active);
+            m_tabs[m_active].pinned = true;
+        m_tabs[m_active].group = groups.value(item["group"].toInt());
         if (item["selected"].toBool())
             selected.insert(pane, m_active);
     }
@@ -1107,7 +1252,10 @@ QVariantMap Workspace::applyLayout(const QJsonObject &layout) {
         if (selected.contains(i))
             m_panes[i].active = selected[i];
     }
+    pruneGroups();
     focusPane(layout["focus"].toInt());
+    if (rowCount())
+        emit dataChanged(index(0), index(rowCount() - 1), {PinnedRole});
     emit panesChanged();
     auto state = layout["sidebar"].toObject().toVariantMap();
     state["loaded"] = true;

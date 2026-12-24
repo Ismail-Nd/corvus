@@ -28,6 +28,10 @@ QtObject {
     property color blue: colors.color4 || colors.blue || accent
     // The six inks of a drawing board, in the order its file numbers them.
     readonly property var boardInks: [foreground, danger, colors.color3 || "#d9a441", colors.color2 || "#6fae78", blue, colors.color5 || "#b18cf2"]
+    // The colours a group of tabs can wear, by the number it is saved under.
+    readonly property var groupColors: [blue, colors.color2 || "#6fae78", colors.color3 || "#d9a441", danger, colors.color5 || "#b18cf2", colors.color6 || "#5bb5b0"]
+    readonly property var groupColorNames: [qsTr("Blue"), qsTr("Green"), qsTr("Yellow"), qsTr("Red"), qsTr("Purple"), qsTr("Teal")]
+    function inkOn(c) { return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b > 0.55 ? "#111111" : "#ffffff"; }
     // Ink on the accent: dark on a light accent, white on a dark one, since
     // a fixed white label is unreadable on a light accent.
     readonly property color accentForeground: (0.299 * accent.r + 0.587 * accent.g + 0.114 * accent.b) > 0.6 ? "#111111" : "#ffffff"

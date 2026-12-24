@@ -1686,6 +1686,7 @@ private slots:
     }
 
     void initTestCase() {
+        qputenv("QT_QUICK_CONTROLS_HOVER_ENABLED", "1");
         qmlRegisterType<BlockDecorations>("Corvus.Editor", 1, 0, "BlockDecorations");
         qmlRegisterType<TableEditor>("Corvus.Editor", 1, 0, "TableEditor");
         qmlRegisterType<EmbedLayout>("Corvus.Editor", 1, 0, "EmbedLayout");
@@ -6349,6 +6350,248 @@ private slots:
     }
 
     // Typing, clicking and undo leave the caret where the eye expects it.
+    // A desktop theme may turn hover off; the names of the icons still show.
+    void namesIconsOnHover() {
+        QTemporaryDir vault;
+        writeFile(vault.filePath("Lake.md"), "# Lake\n");
+        NotesWindow notes(vault.path());
+        QVERIFY(notes.open(vault.filePath("Lake.md")));
+        const auto shots = qEnvironmentVariable("CORVUS_SHOTS");
+        for (const char *name : {"newTabButton", "sidebarToggle", "newNoteButton", "inspectorToggle", "homeButton"}) {
+            auto *item = findInWindow<QQuickItem *>(notes.window, name);
+            QVERIFY2(item, name);
+            QTest::mouseMove(notes.window, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+            QTRY_VERIFY2(item->property("hovered").toBool(), name);
+            // By its icon, whole, inside the window.
+            const auto shown = [&] {
+                for (QQuickItem *child : itemsUnder(notes.window->contentItem())) {
+                    if (!child->isVisible() || child == item || child->property("text").toString() != item->property("tooltip").toString()
+                            || child->width() < 10) continue;
+                    const QRectF box = child->mapRectToScene(child->boundingRect());
+                    const QPointF icon = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+                    if (QRectF(0, 0, notes.window->width(), notes.window->height()).contains(box)
+                            && qAbs(box.center().y() - icon.y()) < 90 && qAbs(box.center().x() - icon.x()) < 160) return true;
+                }
+                return false;
+            };
+            QTRY_VERIFY2(shown(), name);
+        }
+        if (!shots.isEmpty()) { QTest::qWait(300); notes.window->grabWindow().save(shots + "/tip.png"); }
+    }
+
+    void groupsTabs() {
+        const auto organization = QCoreApplication::organizationName();
+        const auto restore = qScopeGuard([organization] { QCoreApplication::setOrganizationName(organization); });
+        QCoreApplication::setOrganizationName("CorvusTest");
+        QTemporaryDir vault;
+        QStringList paths;
+        for (const char *name : {"Lake", "Ridge", "Valley", "Meadow", "Harbour"}) {
+            paths << vault.filePath(QString(name) + ".md");
+            writeFile(paths.last(), "# " + QByteArray(name) + "\n\nWords.\n");
+        }
+        NotesWindow notes(vault.path());
+        for (const auto &path : paths) QVERIFY(notes.open(path));
+        auto *ws = workspaceOf(notes);
+        ws->removeTab(0);
+        QCOMPARE(ws->rowCount(), 5);
+        const auto pane = [&] { return ws->panes().first().toMap(); };
+        const auto group = [&](int at) { return pane()["groups"].toList().value(at).toMap(); };
+        const auto tab = [&](int row) { return findInWindow<QQuickItem *>(notes.window, "tab" + QString::number(row)); };
+
+        // Tabs of a group stand together, whatever was opened between them.
+        const int trips = ws->groupTab(0);
+        QCOMPARE(ws->groupTab(2, trips), trips);
+        QCOMPARE(pane()["tabs"].toList(), (QVariantList{0, 2, 1, 3, 4}));
+        const int work = ws->groupTab(3);
+        QVERIFY(group(0)["color"] != group(1)["color"]);
+        ws->groupTab(4, work);
+
+        // The editor names it and colours it as they are picked.
+        auto *bar = findInWindow<QQuickItem *>(notes.window, "topBar");
+        QVERIFY(QMetaObject::invokeMethod(bar, "nameGroup", Q_ARG(QVariant, trips)));
+        QTRY_VERIFY(notes.window->activeFocusItem() && notes.window->activeFocusItem()->objectName() == "groupName");
+        typeInto(notes.window, "Trips");
+        QCOMPARE(group(0)["name"].toString(), QString("Trips"));
+        auto *swatch = findInWindow<QQuickItem *>(notes.window, "groupColor2");
+        QVERIFY(swatch);
+        QTest::qWait(250);
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, swatch->mapToScene(QPointF(8, 8)).toPoint());
+        QCOMPARE(group(0)["color"].toInt(), 2);
+        QCOMPARE(group(0)["name"].toString(), QString("Trips"));
+        const auto shots = qEnvironmentVariable("CORVUS_SHOTS");
+        ws->editGroup(work, "Work", 0);
+        if (!shots.isEmpty()) { QTest::qWait(300); notes.window->grabWindow().save(shots + "/groups.png"); }
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QTRY_VERIFY(notes.editor()->hasActiveFocus());
+
+        // A click on the chip folds it, all but the open note.
+        ws->setActiveIndex(2);
+        auto *chip = findInWindow<QQuickItem *>(notes.window, "groupChip0");
+        QVERIFY(chip);
+        QTest::qWait(250);
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, chip->mapToScene(QPointF(10, chip->height() / 2)).toPoint());
+        QVERIFY(group(0)["folded"].toBool());
+        QVERIFY(!tab(0)->isVisible());
+        QVERIFY(tab(2)->isVisible());
+        ws->setActiveIndex(1);
+        QVERIFY(!tab(2)->isVisible());
+        if (!shots.isEmpty()) { QTest::qWait(300); notes.window->grabWindow().save(shots + "/folded.png"); }
+        ws->toggleStacked();
+        if (!shots.isEmpty()) { ws->toggleGroup(trips); QTest::qWait(300); notes.window->grabWindow().save(shots + "/stacked.png"); ws->toggleGroup(trips); }
+        ws->toggleStacked();
+
+        // Saved with the workspace, and gone with its last tab.
+        QVERIFY(ws->saveWorkspace("Field", {{"sidebar", true}}));
+        QVERIFY(ws->loadWorkspace("Field")["loaded"].toBool());
+        QCOMPARE(group(0)["name"].toString(), QString("Trips"));
+        QCOMPARE(group(0)["color"].toInt(), 2);
+        QVERIFY(group(0)["folded"].toBool());
+        QCOMPARE(group(0)["tabs"].toList().size(), 2);
+        QCOMPARE(group(1)["name"].toString(), QString("Work"));
+        ws->dissolveGroup(group(1)["id"].toInt());
+        QCOMPARE(pane()["groups"].toList().size(), 1);
+        for (const QVariant &row : group(0)["tabs"].toList()) ws->ungroupTab(row.toInt());
+        QVERIFY(pane()["groups"].toList().isEmpty());
+        QCOMPARE(pane()["tabs"].toList().size(), 5);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void savesNewNotesInTheOpenFolder() {
+        QTemporaryDir vault;
+        const QString root = QFileInfo(vault.path()).canonicalFilePath();
+        QVERIFY(QDir(root).mkpath("Projects/Boat"));
+        writeFile(root + "/Projects/Plan.md", "# Plan\n");
+        writeFile(root + "/Projects/Boat/Hull.md", "# Hull\n");
+        NotesWindow notes(root);
+        auto *ws = workspaceOf(notes);
+        const auto folder = [&] { return notes.window->property("openFolder").toString(); };
+        const auto run = [&](const char *id) { QMetaObject::invokeMethod(notes.window, "runCommand", Q_ARG(QVariant, id)); };
+        const auto ready = [&] { return QTest::qWaitFor([&] { return notes.editor() && notes.editor()->hasActiveFocus()
+                                                                   && ws->activeBackend()->fileUrl().isEmpty(); }); };
+
+        // With no folder open a new note saves itself at the top of the vault.
+        run("new-tab");
+        QVERIFY(ready());
+        typeInto(notes.window, "Wild ideas");
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        typeInto(notes.window, "and more");
+        QTRY_COMPARE(notes.currentPath(), root + "/Wild ideas.md");
+        QTRY_COMPARE(readFile(root + "/Wild ideas.md"), QByteArray("Wild ideas\nand more"));
+
+        // A folder clicked in the sidebar takes the next ones, from Home too.
+        run("home");
+        QTest::qWait(300);
+        auto *row = findInWindow<QQuickItem *>(notes.window, "fileRow:Projects");
+        QVERIFY(row);
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, row->mapToScene(QPointF(80, 10)).toPoint());
+        QCOMPARE(folder(), QString("Projects"));
+        run("home");
+        run("new-tab");
+        QVERIFY(ready());
+        const auto shots = qEnvironmentVariable("CORVUS_SHOTS");
+        if (!shots.isEmpty()) { QTest::qWait(300); notes.window->grabWindow().save(shots + "/folder.png"); }
+        typeInto(notes.window, "Wild ideas");
+        QTRY_COMPARE(notes.currentPath(), root + "/Projects/Wild ideas.md");
+        // Its name follows its first line, once the caret leaves it.
+        typeInto(notes.window, " two");
+        QTest::qWait(1700);
+        QCOMPARE(notes.currentPath(), root + "/Projects/Wild ideas.md");
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(notes.currentPath(), root + "/Projects/Wild ideas two.md");
+        QVERIFY(!QFile::exists(root + "/Projects/Wild ideas.md"));
+
+        // The same name again takes the next free one, and closing saves too.
+        run("new-tab");
+        QVERIFY(ready());
+        typeInto(notes.window, "Plan");
+        const int tabs = ws->rowCount();
+        run("close-tab");
+        QTRY_COMPARE(ws->rowCount(), tabs - 1);
+        QCOMPARE(readFile(root + "/Projects/Plan 2.md"), QByteArray("Plan"));
+        QCOMPARE(readFile(root + "/Projects/Plan.md"), QByteArray("# Plan\n"));
+
+        // An open note's folder counts, and the New note dialog agrees.
+        QVERIFY(notes.open(root + "/Projects/Boat/Hull.md"));
+        QTRY_COMPARE(folder(), QString("Projects/Boat"));
+        run("new-note");
+        QTRY_COMPARE(notes.window->activeFocusItem()->objectName(), QString("noteDialogField"));
+        typeInto(notes.window, "Sails");
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(notes.currentPath(), root + "/Projects/Boat/Sails.md");
+
+        // An empty tab leaves no file and asks nothing.
+        const auto files = QDir(root + "/Projects/Boat").entryList(QDir::Files);
+        run("new-tab");
+        QVERIFY(ready());
+        typeInto(notes.window, "  ");
+        const int open = ws->rowCount();
+        run("close-tab");
+        QTRY_COMPARE(ws->rowCount(), open - 1);
+        QCOMPARE(QDir(root + "/Projects/Boat").entryList(QDir::Files), files);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void renamesFromTheTitle() {
+        QTemporaryDir vault;
+        const QString root = QFileInfo(vault.path()).canonicalFilePath();
+        writeFile(root + "/Lake.md", "---\ncover: dawn\n---\nWater.\n");
+        writeFile(root + "/Ridge.md", "---\ncover: dawn\n---\n# Ridge\n\nStone.\n");
+        writeFile(root + "/Map.md", "[[Lake]] and [[Ridge]]\n");
+        NotesWindow notes(root);
+        QTRY_COMPARE(notes.library->noteCount(), 3);
+        QTRY_VERIFY(!notes.library->property("indexing").toBool());
+        QVERIFY(notes.open(root + "/Lake.md"));
+        // A click on the cover's title, a new name, Enter.
+        const auto field = [&] { return findInWindow<QQuickItem *>(notes.pane(), "coverTitleField"); };
+        QTRY_VERIFY(field() && field()->isVisible());
+        QCOMPARE(field()->property("text").toString(), QString("Lake"));
+        QTest::qWait(200);
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, field()->mapToScene(QPointF(20, field()->height() / 2)).toPoint());
+        QTRY_VERIFY(field()->hasActiveFocus());
+        QTest::keyClick(notes.window, Qt::Key_End);
+        typeInto(notes.window, " Como");
+        const auto shots = qEnvironmentVariable("CORVUS_SHOTS");
+        if (!shots.isEmpty()) { QTest::qWait(200); notes.window->grabWindow().save(shots + "/cover.png"); }
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_COMPARE(notes.currentPath(), root + "/Lake Como.md");
+        QTRY_COMPARE(field()->property("text").toString(), QString("Lake Como"));
+        QTRY_VERIFY(readFile(root + "/Map.md").contains("[[Lake Como]]"));
+        // Esc leaves the name alone.
+        QTest::mouseClick(notes.window, Qt::LeftButton, {}, field()->mapToScene(QPointF(20, field()->height() / 2)).toPoint());
+        typeInto(notes.window, "zzz");
+        QTest::keyClick(notes.window, Qt::Key_Escape);
+        QCOMPARE(field()->property("text").toString(), QString("Lake Como"));
+        QCOMPARE(notes.currentPath(), root + "/Lake Como.md");
+
+        // A heading that is the note's name takes the name along with it.
+        QTRY_VERIFY(!notes.library->property("indexing").toBool());
+        auto *editor = notes.open(root + "/Ridge.md");
+        QVERIFY(editor);
+        QVERIFY(!field()->isVisible());
+        QTest::qWait(100);
+        editor->setProperty("cursorPosition", editor->property("text").toString().indexOf("# Ridge") + 7);
+        typeInto(notes.window, " walk");
+        QCOMPARE(notes.currentPath(), root + "/Ridge.md");
+        QVERIFY(!field()->isVisible());
+        QTest::keyClick(notes.window, Qt::Key_Down);
+        QTRY_COMPARE(notes.currentPath(), root + "/Ridge walk.md");
+        QTRY_VERIFY(readFile(root + "/Map.md").contains("[[Ridge walk]]"));
+        QTRY_VERIFY(readFile(root + "/Ridge walk.md").contains("# Ridge walk\n"));
+        // And the other way, when it is renamed from the sidebar.
+        QTRY_VERIFY(!notes.library->property("indexing").toBool());
+        notes.library->renameNote(root + "/Ridge walk.md", "Crest", true);
+        QTRY_VERIFY(editor->property("text").toString().contains("# Crest\n"));
+        QTRY_VERIFY(readFile(root + "/Crest.md").contains("# Crest\n"));
+        // A name already taken is left alone.
+        editor->setProperty("cursorPosition", editor->property("text").toString().indexOf("# Crest") + 7);
+        for (int i = 0; i < 5; ++i) QTest::keyClick(notes.window, Qt::Key_Backspace);
+        typeInto(notes.window, "Map");
+        QTest::keyClick(notes.window, Qt::Key_Down);
+        QTest::qWait(200);
+        QCOMPARE(notes.currentPath(), root + "/Crest.md");
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void keepsTheCaretSteady() {
         QTemporaryDir vault;
         const QString path = vault.filePath("steady.md");

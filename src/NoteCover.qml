@@ -10,6 +10,8 @@ Item {
     required property var cover
     required property string title
     property bool editable: false
+    signal renamed(string name)
+    readonly property bool titling: titleField.activeFocus
     property bool compact: false
     readonly property var ui: pane.ui
     readonly property var host: pane.hostWindow
@@ -52,7 +54,63 @@ Item {
             GradientStop { position: 1; color: "#ae0c0d18" }
         }
     }
+    // The title is its own field: click it, type, Enter. The note is renamed.
+    Rectangle {
+        visible: coverBand.editable && !coverBand.repositioning && titleField.visible
+        x: titleField.x - coverBand.ui.gap8
+        y: titleField.y - coverBand.ui.gap4
+        width: Math.min(titleField.width, Math.max(titleField.contentWidth, coverBand.ui.s(120))) + 2 * coverBand.ui.gap8
+        height: titleField.height + 2 * coverBand.ui.gap4
+        radius: coverBand.ui.gap8
+        color: titleField.activeFocus ? "#73000000" : titleHover.hovered ? "#40000000" : "transparent"
+        border.color: titleField.activeFocus ? "#b3ffffff" : "transparent"
+    }
+    TextInput {
+        id: titleField
+        objectName: "coverTitleField"
+        visible: coverBand.editable && (text !== "" || activeFocus || coverBand.pane.draft && !coverBand.pane.bodyHasTitle)
+        enabled: !coverBand.repositioning
+        x: Math.max(coverBand.ui.gap16, Math.round((coverBand.width - coverBand.pane.editorWidth)/2))
+        width: Math.max(0, coverBand.width - 2*x)
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: coverBand.ui.gap12
+        z: 1
+        clip: true
+        selectByMouse: true
+        activeFocusOnTab: true
+        color: "white"
+        selectionColor: coverBand.ui.accent
+        selectedTextColor: coverBand.ui.accentForeground
+        font.family: coverBand.ui.uiFont
+        font.pixelSize: coverBand.pane.scaledSize(32)
+        font.weight: Font.DemiBold
+        maximumLength: 100
+        Accessible.name: qsTr("Note title")
+        property bool dropped: false
+        function show() { text = Qt.binding(() => coverBand.title); cursorPosition = 0; }
+        Component.onCompleted: show()
+        onActiveFocusChanged: {
+            if (activeFocus) { dropped = false; return; }
+            const name = text;
+            show();
+            if (!dropped && name.trim() !== "" && name !== coverBand.title) coverBand.renamed(name);
+        }
+        Keys.onReturnPressed: coverBand.pane.focusEditor()
+        Keys.onEnterPressed: coverBand.pane.focusEditor()
+        Keys.onEscapePressed: { dropped = true; coverBand.pane.focusEditor(); }
+        HoverHandler { id: titleHover; cursorShape: Qt.IBeamCursor }
+        ToolTip.visible: titleHover.hovered && !activeFocus
+        ToolTip.delay: 450
+        ToolTip.text: qsTr("Click to rename the note")
+        Text {
+            visible: !titleField.text
+            text: qsTr("Untitled")
+            color: "#b3ffffff"
+            font: titleField.font
+        }
+    }
     Text {
+        visible: !coverBand.editable
         objectName: "coverTitle"
         x: coverBand.compact ? coverBand.ui.gap12 : Math.max(coverBand.ui.gap16, Math.round((coverBand.width - coverBand.pane.editorWidth)/2))
         width: Math.max(0, coverBand.width - 2*x)

@@ -14,6 +14,10 @@ The window has three zones, all following the Omarchy theme (light or dark), its
 - **Boards**: `/board` puts a drawing board in the note. Draw freehand or highlight, add shapes, sticky notes, text, pictures (paste or drop) and cards that open other notes. Hover a shape and click a dot beside it for a connected one, or drag the dot for an arrow; arrows follow their shapes, bend, and take labels. A small bar by the selection has colour, line style, grouping and lining up; `?` on a board lists its keys. Rename a note and its cards follow, when links are set to update. Each board is an ordinary picture, `Name.board.svg`, in the attachments folder, so other programs can show it.
 - **The inspector** (`Ctrl+Shift+I`): the note's outline (click a heading to go there), its backlinks, and words, characters, reading time and location.
 
+- **Tab groups**: right-click a tab for **New group…**, then name it and pick a colour. Click a group's name to fold it, double-click to rename it, and drag a tab onto a group to add it.
+- **New notes** save themselves, named by their first line, in the folder last clicked in the sidebar or the open note's folder; with neither, at the top of the vault. Settings › Files & links can fix one place instead.
+- **Titles**: click the title on a note's cover to rename the note. A top heading that matches the note's name and the name change together.
+
 `Ctrl+P` is the quick switcher: type part of a note's name and press `Enter`, or create the note if it isn't there. `Ctrl+Shift+P` is the command palette, with every command and its shortcut. **Focus mode** (`Ctrl+Shift+Enter`, `Esc` to leave) hides everything but the text, and **typewriter scrolling** (from the palette) keeps the line you're writing in the middle of the window.
 
 The sidebar and its folded sections, the inspector and typewriter scrolling are as you left them when Corvus opens again; focus mode always starts off.

@@ -95,7 +95,21 @@ ApplicationWindow {
     // note opened into a fresh tab gets it after the tab becomes current),
     // the binding sees it.
     readonly property string currentUrl: current ? current.fileUrl.toString() : ""
-    onCurrentUrlChanged: rememberVisit()
+    onCurrentUrlChanged: {
+        rememberVisit();
+        const path = decodeURIComponent(currentUrl.replace(/^file:\/\//, ""));
+        if (inVault(path)) openFolder = settingsStore.vaultRelative(path).split("/").slice(0, -1).join("/");
+    }
+    // The folder being worked in, relative to the vault: the one last clicked
+    // in the sidebar, or the open note's. New notes go there.
+    property string openFolder: ""
+    readonly property string newFolderName: settingsStore.newNoteFolderPath().split("/").pop()
+    function inVault(path) { return workspace.folderPath !== "" && path.startsWith(workspace.folderPath + "/"); }
+    Binding { target: window.workspace; property: "newNoteFolder"; value: settingsStore.newNoteFolderPath() }
+    Connections {
+        target: window.workspace
+        function onFolderChanged() { window.openFolder = ""; }
+    }
     // Responsive (spec §4): under 1000 px, or when the editor would drop
     // under 480 px, the right panel floats over the editor; under 820 px the
     // sidebar does too. Floating, they open from their toggle and close on
@@ -182,6 +196,16 @@ ApplicationWindow {
         textScale: backend.desktopTextScale * appearance.interfaceSize / 100
         windowRadius: backend.themeRadius !== undefined ? backend.themeRadius : 0
         systemFont: typeof systemFontFamily !== "undefined" ? systemFontFamily : ""
+    }
+
+    // Every icon's name shows in the one shared tooltip. Its text is light in
+    // either theme, so its fill is dark, and solid, so no icon shows through.
+    Component { id: tipFill; Rectangle { color: theme.dark ? theme.floating : "#2b2b2b"; radius: theme.gap6; border.color: theme.outline } }
+    function dressTips() {
+        const tip = body.ToolTip.toolTip;
+        tip.background = tipFill.createObject(body);
+        tip.font.family = Qt.binding(() => theme.uiFont);
+        tip.font.pixelSize = Qt.binding(() => theme.small);
     }
 
     function toggleFullScreen() {
@@ -335,7 +359,7 @@ ApplicationWindow {
         case "set-source": if (referenceActive) activePane.setSource(); break;
         case "reference": referenceDialog.open(); break;
         case "open": current.openDialog(); break;
-        case "save": current.save(); break;
+        case "save": if (activePane && activePane.draft) activePane.settleTitle(true); else current.save(); break;
         case "save-as": current.saveAsDialog(); break;
         case "close-tab": closingAll = false; requestTabClose(workspace.activeIndex); break;
         case "choose-folder": folderDialog.open(); break;
@@ -461,12 +485,13 @@ ApplicationWindow {
         containerWidth: window.width
         containerHeight: window.height
         title: qsTr("New note from template")
-        hint: qsTr("Created in your notes folder. Use / to put it in a subfolder.")
+        hint: window.newFolderName ? qsTr("Created in “%1”.").arg(window.newFolderName)
+                                   : qsTr("Created in your notes folder. Use / to put it in a subfolder.")
         acceptText: qsTr("Create")
         onAcceptedText: function(name) {
             window.focusEditor();
             const slash = name.lastIndexOf("/");
-            window.library.createFromTemplate(source, slash < 0 ? "" : name.slice(0, slash), name.slice(slash + 1));
+            window.library.createFromTemplate(source, slash < 0 ? settingsStore.newNoteFolderPath() : name.slice(0, slash), name.slice(slash + 1));
         }
         onClosed: window.returnFocus()
     }
@@ -480,6 +505,7 @@ ApplicationWindow {
         title: directory ? qsTr("New folder") : qsTr("New note")
         placeholder: directory ? qsTr("Projects") : qsTr("Meeting notes")
         hint: directory ? qsTr("Created in your notes folder. Use / for subfolders.")
+                        : window.newFolderName ? qsTr("Created in “%1”.").arg(window.newFolderName)
                         : qsTr("Created in your notes folder. Use / to put it in a subfolder.")
         acceptText: qsTr("Create")
         onAcceptedText: function(name) {
@@ -540,6 +566,7 @@ ApplicationWindow {
             const name = path.slice(path.lastIndexOf("/") + 1).replace(/\.(md|markdown)$/i, "");
             if (action === "createLinkedNote") window.showToast(qsTr("Created “%1”").arg(name));
             else if (action === "trashNote") window.showToast(qsTr("Moved “%1” to the trash").arg(name));
+            else if (action === "renameFolder" || action === "trashFolder") window.openFolder = "";
             else if (action === "renameNote") window.showToast(qsTr("Renamed to “%1”").arg(name));
             else if (action === "moveNote") window.showToast(qsTr("Moved “%1”").arg(name));
             else if (action === "exportHtml" || action === "exportPdf") window.showToast(qsTr("Exported %1").arg(path.slice(path.lastIndexOf("/") + 1)));
@@ -754,6 +781,9 @@ ApplicationWindow {
                 }
                 searchViewSource: "SearchView.qml"
                 onChooseFolder: folderDialog.open()
+                openFolder: window.openFolder
+                newFolderName: window.newFolderName
+                onFolderChosen: function(path) { window.openFolder = path; }
                 onCreateRequested: function(directory) { createDialog.directory = directory; createDialog.open(); }
                 onMoveRequested: function(source, destination) { window.moveNote(source, destination); }
                 onDismissed: { window.closeOverlays(); window.focusEditor(); }
@@ -802,6 +832,7 @@ ApplicationWindow {
         }
     }
     Component.onCompleted: {
+        dressTips();
         workspace.initializeWindow(window);
         const geometry = backend.windowGeometry();
         if (geometry.x >= 0) x = geometry.x;

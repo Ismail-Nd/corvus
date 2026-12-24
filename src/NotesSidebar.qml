@@ -26,6 +26,11 @@ Rectangle {
     }
     signal chooseFolder()
     signal createRequested(bool directory)
+    // Where new notes go, relative to the vault, and that folder's name.
+    property string openFolder: ""
+    property string newFolderName: ""
+    readonly property string newNoteTip: newFolderName ? qsTr("New note in “%1”").arg(newFolderName) : qsTr("New note")
+    signal folderChosen(string path)
     signal moveRequested(string source, string destination)
     signal dismissed()
     // Kept so a window that still connects it loads; the sidebar opens its
@@ -359,7 +364,7 @@ Rectangle {
             SideButton {
                 objectName: "newNoteButton"
                 visible: sidebar.hasFolder
-                iconName: "edit"; tooltip: qsTr("New note")
+                iconName: "edit"; tooltip: sidebar.newNoteTip
                 onClicked: sidebar.createRequested(false)
             }
             SideButton {
@@ -702,7 +707,7 @@ Rectangle {
                     onToggled: sidebar.foldersOpen = !sidebar.foldersOpen
                     actions: [
                         { id: "sort", icon: "sort", tooltip: sidebar.descending ? qsTr("Sort A to Z") : qsTr("Sort Z to A") },
-                        { id: "note", icon: "plus", tooltip: qsTr("New note") },
+                        { id: "note", icon: "plus", tooltip: sidebar.newNoteTip },
                         { id: "folder", icon: "folder-plus", tooltip: qsTr("New folder") }
                     ]
                     onActionTriggered: function(id) {
@@ -730,7 +735,9 @@ Rectangle {
                         expandable: modelData.directory
                         expanded: modelData.expanded === true
                         detail: modelData.directory && sidebar.counts[modelData.path] !== undefined ? sidebar.counts[modelData.path] : ""
-                        iconName: modelData.directory ? "folder" : modelData.reference || "file"
+                        readonly property bool chosen: modelData.directory && sidebar.openFolder !== ""
+                            && modelData.path === sidebar.workspace.folderPath + "/" + sidebar.openFolder
+                        iconName: chosen ? "folder-open" : modelData.directory ? "folder" : modelData.reference || "file"
                         current: !modelData.directory && modelData.url.toString() === sidebar.currentUrl
                         holdsCurrent: expandable && !expanded && sidebar.currentUrl.startsWith(modelData.url.toString() + "/")
                         keySelected: scroller.activeFocus && sidebar.cursor === index
@@ -746,6 +753,12 @@ Rectangle {
                         onToggled: {
                             sidebar.cursor = index;
                             scroller.forceActiveFocus();
+                            // Opening a folder makes it the one new notes go in;
+                            // closing it hands that to the folder around it.
+                            const inside = modelData.path.slice(sidebar.workspace.folderPath.length + 1);
+                            if (!expanded) sidebar.folderChosen(inside);
+                            else if ((sidebar.openFolder + "/").startsWith(inside + "/"))
+                                sidebar.folderChosen(inside.split("/").slice(0, -1).join("/"));
                             sidebar.workspace.toggleFolder(modelData.path);
                         }
                         onClicked: {
@@ -770,7 +783,7 @@ Rectangle {
                         PreviewHover { id: hoverNote; path: fileRow.expandable || fileRow.modelData.reference ? "" : fileRow.modelData.path }
                         ToolTip.visible: hovered && !dragHandler.active && !renaming && !(hoverNote.preview && hoverNote.preview.visible)
                         ToolTip.delay: 700
-                        ToolTip.text: modelData.directory ? qsTr("Drop a note here to move it into this folder") : modelData.path
+                        ToolTip.text: modelData.directory ? chosen ? qsTr("New notes go in this folder") : qsTr("Drop a note here to move it into this folder") : modelData.path
                         Timer {
                             interval: 600
                             running: folderDrop.containsDrag && !fileRow.expanded

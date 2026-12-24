@@ -38,9 +38,9 @@ QtObject {
     // The Created · Edited line under a note's title.
     property bool showMetaLine: read("prefs/showMetaLine", true)
 
-    // Files & links. newNoteLocation: "root", "current" (beside the open
-    // note) or "folder" (newNoteFolder, relative to the vault).
-    property string newNoteLocation: read("prefs/newNoteLocation", "root")
+    // Files & links. newNoteLocation: "root", "current" (the folder that
+    // is open, Main.qml's openFolder) or "folder" (newNoteFolder, relative to the vault).
+    property string newNoteLocation: read("prefs/newNoteLocation", "current")
     property string newNoteFolder: read("prefs/newNoteFolder", "")
     // Where pasted and dropped images go, relative to the vault (W2-C).
     property string attachmentsFolder: read("attachmentsFolder", "attachments")
@@ -86,11 +86,7 @@ QtObject {
     // The folder, relative to the vault, a new note made without one lands in.
     function newNoteFolderPath() {
         if (newNoteLocation === "folder") return newNoteFolder.replace(/^\/+|\/+$/g, "");
-        if (newNoteLocation !== "current" || !host || !host.library || host.library.currentPath === "") return "";
-        const root = host.workspace ? host.workspace.folderPath : "";
-        const path = host.library.currentPath;
-        const dir = path.slice(0, path.lastIndexOf("/"));
-        return root !== "" && dir.startsWith(root) ? dir.slice(root.length).replace(/^\/+/, "") : "";
+        return newNoteLocation === "current" && host && host.openFolder ? host.openFolder : "";
     }
 
     function stripExtension(path) { return path.replace(/\.(md|markdown)$/i, ""); }

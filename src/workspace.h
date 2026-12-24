@@ -21,6 +21,8 @@ class Workspace : public QAbstractListModel {
     Q_PROPERTY(QVariantList files READ files NOTIFY filesChanged)
     Q_PROPERTY(QVariantList bookmarks READ bookmarks NOTIFY bookmarksChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    // Where a new tab's note is saved, relative to the notes folder.
+    Q_PROPERTY(QString newNoteFolder MEMBER m_newNoteFolder)
     Q_PROPERTY(QString templateFolder READ templateFolder WRITE setTemplateFolder NOTIFY templateSettingsChanged)
     Q_PROPERTY(QString dailyFolder READ dailyFolder WRITE setDailyFolder NOTIFY templateSettingsChanged)
     Q_PROPERTY(QString dailyFormat READ dailyFormat WRITE setDailyFormat NOTIFY templateSettingsChanged)
@@ -44,6 +46,16 @@ class Workspace : public QAbstractListModel {
     Q_INVOKABLE void closePane(int pane);
     Q_INVOKABLE void togglePin(int row);
     Q_INVOKABLE void toggleStacked();
+    // Named, coloured groups of tabs within a pane. Group 0 makes a new one.
+    Q_INVOKABLE int groupTab(int row, int group = 0);
+    Q_INVOKABLE void ungroupTab(int row);
+    Q_INVOKABLE void dissolveGroup(int group);
+    Q_INVOKABLE void editGroup(int group, const QString &name, int color);
+    Q_INVOKABLE void toggleGroup(int group);
+    // Gives an unnamed draft its file: `title`.md in the folder it was opened
+    // for, or the first free name after it.
+    Q_INVOKABLE bool nameFree(const QString &path, const QString &name) const;
+    Q_INVOKABLE bool saveDraft(int row, const QString &title);
     QStringList workspaceNames() const;
     Q_INVOKABLE bool saveWorkspace(QString name, const QVariantMap &sidebar);
     Q_INVOKABLE QVariantMap loadWorkspace(const QString &name);
@@ -132,8 +144,21 @@ class Workspace : public QAbstractListModel {
         int pane = 0;
         bool pinned = false;
         QString reference;
+        int group = 0;
+        QString draftFolder;
     };
     QList<Tab> m_tabs;
+    struct Group {
+        int id;
+        QString name;
+        int color = 0;
+        bool folded = false;
+    };
+    QList<Group> m_groups;
+    int m_lastGroup = 0;
+    Group *group(int id);
+    void pruneGroups();
+    QString m_newNoteFolder;
     int m_active = -1;
     QUrl m_folder;
     QVariantList m_files;

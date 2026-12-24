@@ -1550,6 +1550,37 @@ QString Backend::suggestedFileName(const QString &text) {
     return name;
 }
 
+QVariantMap Backend::titleLine() const {
+    if (!m_document)
+        return {};
+    QTextBlock block = m_document->begin();
+    if (block.text() == QLatin1String("---")) {
+        QTextBlock end = block.next();
+        while (end.isValid() && end.text() != QLatin1String("---") && end.text() != QLatin1String("..."))
+            end = end.next();
+        if (end.isValid())
+            block = end.next();
+    }
+    while (block.isValid() && block.text().trimmed().isEmpty())
+        block = block.next();
+    if (!block.isValid())
+        return {{"title", QString()}, {"heading", false}, {"start", 0}, {"end", 0}};
+    static const QRegularExpression lead(QStringLiteral(R"(^\s*(?:(#)\s+|(?:#{2,6}|>|[-+*](?:\s+\[.\])?|\d+[.)])\s+))"));
+    static const QRegularExpression link(QStringLiteral(R"(!?\[([^\]]*)\]\([^)]*\))"));
+    // What a file name or a [[link]] to it cannot hold.
+    static const QRegularExpression unfit(QStringLiteral(R"([/\\\x00-\x1f\x7f\[\]#^|]+)"));
+    static const QRegularExpression marks(QStringLiteral(R"(\*+|`+|~~|==)"));
+    QString title = block.text();
+    const auto match = lead.match(title);
+    title = title.mid(match.capturedLength());
+    title.replace(link, QStringLiteral("\\1")).remove(marks).replace(unfit, QStringLiteral(" "));
+    title = title.simplified().left(100).trimmed();
+    while (title.startsWith('.'))
+        title.remove(0, 1);
+    return {{"title", title.trimmed()}, {"heading", match.capturedLength(1) > 0},
+            {"start", block.position()}, {"end", block.position() + block.length() - 1}};
+}
+
 Backend::Statistics Backend::statistics(const QString &text) {
     int characters = 0;
     for (QChar c : text)

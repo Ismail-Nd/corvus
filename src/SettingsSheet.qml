@@ -556,12 +556,12 @@ Popup {
             SettingsRow {
                 ui: sheet.ui
                 label: qsTr("New notes go in")
-                description: qsTr("Where a note made from the palette or New note lands.")
+                description: qsTr("The open folder is the one last clicked in the sidebar, or the one the open note is in.")
                 SettingsSegmented {
                     ui: sheet.ui
                     objectName: "newNoteLocation"
                     value: sheet.store.newNoteLocation
-                    options: [{ value: "root", label: qsTr("Vault") }, { value: "current", label: qsTr("Current folder") },
+                    options: [{ value: "root", label: qsTr("Vault") }, { value: "current", label: qsTr("Open folder") },
                               { value: "folder", label: qsTr("A folder") }]
                     onPicked: function(v) { sheet.store.set("newNoteLocation", v); }
                 }

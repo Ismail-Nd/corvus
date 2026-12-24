@@ -88,6 +88,9 @@ public:
     static int countWords(const QString &text);
     static QString normalizedLinkUrl(const QString &clipboardText);
     static QString suggestedFileName(const QString &text);
+    // The note's first line of text, below any properties: `title` as a file
+    // can be called, whether it is a top heading, and where the line is.
+    Q_INVOKABLE QVariantMap titleLine() const;
     static QString tomlValue(const QString &text);
     static QFont printFont(const QFont &editorFont, qreal screenDpi);
 

@@ -735,6 +735,9 @@ void NotesLibrary::renameNote(const QString &path, const QString &name, bool upd
     const QString fileName = title + ".md";
     const QDir directory = QFileInfo(path).absoluteDir();
     const QString target = directory.filePath(fileName);
+    // Nothing links to a note made so lately that no finished index has it.
+    if (updateLinks && !m_index.notes.contains(path) && QFileInfo(path).birthTime().secsTo(QDateTime::currentDateTime()) < 60)
+        updateLinks = false;
     if (updateLinks && !m_index.notes.contains(path))
         return fail(tr("Wait for this note to finish indexing before updating links."));
     if (!m_workspace->relocateFile(path, directory.path(), fileName))

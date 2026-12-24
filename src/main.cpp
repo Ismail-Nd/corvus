@@ -108,6 +108,11 @@ int main(int argc, char *argv[]) {
     if (qgetenv("QT_QPA_PLATFORMTHEME") == "gtk3")
         qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
 
+    // A desktop theme can switch hover off for every Qt app, and the names of
+    // the icons with it. Corvus needs both.
+    if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_HOVER_ENABLED"))
+        qputenv("QT_QUICK_CONTROLS_HOVER_ENABLED", "1");
+
     const QString shot = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");
     if (!shot.isEmpty() && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");

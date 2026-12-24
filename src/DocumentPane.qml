@@ -65,9 +65,93 @@ Item {
         hadCaret = true;
     }
     property alias textEdit: editor
-    // A note that opens with its own H1 shows that heading, so a cover
-    // leaves its title off rather than print the name twice.
-    readonly property bool bodyHasTitle: /^\s*#[ \t]+\S/.test(editor.text.substr(yaml.header.length, 400))
+    readonly property string noteName: backend.fileName.replace(/\.(md|markdown)$/i, "")
+    // A note that opens with its own name as an H1 shows that heading, so a
+    // cover leaves its title off rather than print the name twice.
+    readonly property bool bodyHasTitle: {
+        const heading = editor.text.substr(yaml.header.length, 400).match(/^\s*#[ \t]+([^\n]*\S)/);
+        return !!heading && (draft || heading[1].trim() === noteName || titleFollows);
+    }
+
+    // A new tab's note has no file until something is written in it. Then it
+    // saves itself in the folder it was opened in, called by its first line.
+    readonly property bool draft: backend.fileUrl.toString() === "" && workspace.folderPath !== ""
+                                  && backend !== hostWindow.graphDocument
+    // While a note is called what its first line says, the two change
+    // together. `namedByLine` is a note named that way since this tab opened.
+    property bool namedByLine: false
+    property bool titleFollows: false
+    property bool titlePending: false
+    property string followedName: ""
+    property bool naming: false
+    Connections {
+        target: win.backend
+        function onFileUrlChanged() {
+            if (!win.naming) {
+                win.namedByLine = false;
+                // Renamed from elsewhere: a heading that said the old name
+                // says the new one.
+                const line = backend.titleLine();
+                if (win.followedName && line.heading && line.title === win.followedName && win.noteName !== line.title && !editor.readOnly) {
+                    const text = editor.getText(line.start, line.end), at = text.lastIndexOf(line.title);
+                    if (at >= 0) editor.replaceText(line.start + at, line.start + at + line.title.length, win.noteName);
+                }
+            }
+            Qt.callLater(win.matchTitle);
+        }
+    }
+    Component.onCompleted: { Qt.callLater(matchTitle); if (draft && backend.modified) draftTimer.start(); }
+    function matchTitle() {
+        const line = backend.titleLine();
+        titleFollows = namedByLine || (!draft && !!line.heading && line.title === noteName);
+        followedName = titleFollows ? noteName : "";
+    }
+    function titleEdited() {
+        if (draft) { draftTimer.restart(); return; }
+        if (titleFollows) titlePending = backend.titleLine().title !== noteName;
+    }
+    // Names the note after its first line, once the caret is done with it.
+    function settleTitle(saveNow) {
+        draftTimer.stop();
+        const line = backend.titleLine();
+        if (draft) {
+            if (!saveNow && editor.text.trim() === "") return;
+            nameDraft(line.title || qsTr("Untitled"), true);
+            return;
+        }
+        if (!titlePending || !titleFollows) return;
+        titlePending = false;
+        if (!line.title || line.title === noteName) return;
+        rename(line.title);
+    }
+    function nameDraft(name, byLine) {
+        naming = true;
+        const saved = workspace.saveDraft(tabIndex, name);
+        naming = false;
+        if (saved) namedByLine = byLine;
+        else hostWindow.showToast(workspace.status || backend.status);
+        return saved;
+    }
+    function rename(name) {
+        const path = decodeURIComponent(backend.fileUrl.toString().replace(/^file:\/\//, ""));
+        if (!library || !hostWindow.inVault(path)) return false;
+        if (!workspace.nameFree(path, name)) {
+            hostWindow.showToast(qsTr("Another note here is already called “%1”.").arg(name));
+            return false;
+        }
+        naming = true;
+        library.renameNote(path, name, hostWindow.settings.updateLinksOnRename);
+        naming = false;
+        return true;
+    }
+    // From the cover: the note's file, and its heading if they were the same.
+    function setTitle(name) {
+        name = name.trim().replace(/[\/\\\[\]#^|]+/g, " ").replace(/\s+/g, " ").replace(/^\.+/, "").trim();
+        if (!name || name === noteName) return;
+        if (draft) nameDraft(name, false);
+        else { namedByLine = false; rename(name); }
+    }
+    Timer { id: draftTimer; interval: 1500; onTriggered: win.settleTitle(false) }
     readonly property string viewMode: hostWindow.viewMode
     readonly property int cursorLine: decorations.location.y
     readonly property int cursorColumn: decorations.location.x
@@ -229,6 +313,10 @@ Item {
 
 
     function requestClose() {
+        if (!backend.modified) { settleTitle(false); closeReady(); return; }
+        // A draft with nothing in it is not worth a question, or a file.
+        if (draft && editor.text.trim() === "") { closeReady(); return; }
+        settleTitle(draft);
         if (!backend.modified) { closeReady(); return; }
         pendingAction = "close";
         if (!unsavedChangesDialog.opened) unsavedChangesDialog.open();
@@ -418,6 +506,7 @@ Item {
         }
 
         function onSaveDialogRequested(suggestedUrl) {
+            draftTimer.stop();
             saveFileDialog.selectedFile = suggestedUrl;
             saveFileDialog.open();
         }
@@ -958,7 +1047,7 @@ Item {
         acceptText: qsTr("Create")
         onConfirmed: {
             const slash = target.lastIndexOf("/");
-            win.library.createNote(slash >= 0 ? target.slice(0, slash) : "", slash >= 0 ? target.slice(slash + 1) : target);
+            win.library.createNote(slash >= 0 ? target.slice(0, slash) : win.hostWindow.settings.newNoteFolderPath(), slash >= 0 ? target.slice(slash + 1) : target);
         }
         onClosed: editor.forceActiveFocus()
     }
@@ -1460,7 +1549,8 @@ Item {
                 pane: win
                 editable: true
                 cover: win.viewMode === "live" ? win.coverData : ({})
-                title: win.bodyHasTitle ? "" : win.backend.fileName.replace(/\.md$/i, "")
+                title: win.bodyHasTitle ? "" : win.draft ? "" : win.noteName
+                onRenamed: name => win.setTitle(name)
                 width: editorFlick.width
                 z: 3
             }
@@ -1511,7 +1601,7 @@ Item {
                 wrapMode: TextEdit.Wrap
                 selectByMouse: true
                 persistentSelection: true
-                onActiveFocusChanged: if (activeFocus) win.hadCaret = true
+                onActiveFocusChanged: { if (activeFocus) win.hadCaret = true; else win.settleTitle(false); }
                 activeFocusOnPress: true
                 color: win.textColor
                 selectedTextColor: win.selectionTextColor
@@ -1527,7 +1617,7 @@ Item {
                 renderType: Screen.devicePixelRatio % 1 === 0 ? TextEdit.NativeRendering : TextEdit.QtRendering
                 cursorDelegate: Rectangle {
                     width: 1
-                    color: editor.readOnly ? "transparent" : win.textColor
+                    color: editor.readOnly || liveCover.titling ? "transparent" : win.textColor
                 }
                 onCursorRectangleChanged: editorFlick.ensureCursorVisible()
 
@@ -1566,6 +1656,10 @@ Item {
                 onCursorPositionChanged: {
                     if (cursorPosition < win.bodyStart) skipHeader();
                     showCaret();
+                    if (win.titlePending) {
+                        const line = backend.titleLine();
+                        if (cursorPosition < line.start || cursorPosition > line.end) Qt.callLater(win.settleTitle, false);
+                    }
                     if (win.popoverKind !== "") Qt.callLater(win.refreshPopover);
                 }
                 onFontChanged: {
@@ -1917,7 +2011,7 @@ Item {
                     if (win.searchUpdating)
                         return;
                     var contentChanged = backend.editorTextChanged();
-                    if (contentChanged) placedByPointer = false;
+                    if (contentChanged) { placedByPointer = false; win.titleEdited(); }
                     // Before the next frame, or the new line shows out of place.
                     decorations.settleSpacing();
                     if (win.searchOpen && contentChanged)

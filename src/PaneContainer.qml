@@ -70,6 +70,7 @@ Item {
     }
 
     Repeater {
+        id: islands
         model: root.panes.length
         delegate: Island {
             id: island
@@ -85,7 +86,9 @@ Item {
             ui: root.ui
             border.color: root.panes.length > 1 && index === root.workspace.activePane
                           ? ui.withAlpha(ui.accent, 0.5) : ui.islandBorder
+            readonly property alias strip: tabStrip
             TabStrip {
+                id: tabStrip
                 objectName: "topBar"
                 ui: root.ui
                 host: root.host
@@ -195,10 +198,21 @@ Item {
                 id: dropZone
                 anchors.fill: parent
                 keys: ["corvus-tab"]
+                readonly property var strip: { const island = islands.itemAt(overlay.index); return island ? island.strip : null; }
+                function groupUnder(point) { return strip && point.y <= root.header ? strip.groupAt(mapToItem(strip, point.x, point.y)) : 0; }
+                onPositionChanged: drag => { if (strip) strip.dropGroup = groupUnder(drag); }
+                onExited: if (strip) strip.dropGroup = 0
+                // On a group's tabs it joins the group; elsewhere along the
+                // tabs it leaves the one it was in.
                 onDropped: drop => {
-                    const from = drop.source.tabIndex, to = overlay.index;
+                    const from = drop.source.tabIndex, to = overlay.index, group = groupUnder(drop), tabs = drop.y <= root.header;
+                    if (strip) strip.dropGroup = 0;
                     drop.acceptProposedAction();
-                    Qt.callLater(root.workspace.moveTab, from, to);
+                    Qt.callLater(function() {
+                        root.workspace.moveTab(from, to);
+                        if (group) root.workspace.groupTab(from, group);
+                        else if (tabs) root.workspace.ungroupTab(from);
+                    });
                 }
                 Rectangle {
                     anchors.fill: parent
