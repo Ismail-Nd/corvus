@@ -291,14 +291,12 @@ void BlockDecorations::applySpacing() {
     // Qt collapses margins: the gap between two blocks is the larger of the
     // upper one's bottom and the lower one's top. Every block's bottom margin
     // is a large negative number, so a top margin of 0 leaves lines as they
-    // were and a negative top pulls a blank line up under the one above it.
+    // were.
     const qreal floor = -line;
-    const qreal paragraphGap = 0.85 * base;
 
     struct Spacing { qreal top, bottom, left; };
     QList<std::pair<QTextBlock, Spacing>> changes;
     bool previousBlank = false;
-    int blanks = 0;
     bool firstContent = true;
     for (QTextBlock block = m_doc->begin(); block.isValid(); block = block.next()) {
         Spacing want{0, 0, 0};
@@ -308,22 +306,15 @@ void BlockDecorations::applySpacing() {
         const bool blank = !fenced && text.trimmed().isEmpty();
         if (live) {
             want.bottom = floor;
-            if (blank) {
-                // The first blank line of a run is the paragraph gap, and so
-                // is the last of three or more with text below it. The others
-                // are lines to write on: each stands where its first letter
-                // will, so the caret does not move when typing starts there.
-                const QTextBlock next = block.next();
-                const bool ends = next.isValid() && !next.text().trimmed().isEmpty();
-                const bool gap = previousBlank ? ends && blanks > 1 : next.isValid() && !firstContent;
-                want.top = gap ? -(line - paragraphGap) : 0;
-            } else if (!fenced) {
+            // A blank line is as tall as a written one, so the caret on it stands
+            // where its first letter will and nothing moves when typing starts.
+            if (!blank && !fenced) {
                 const auto marker = heading.match(text);
                 if (marker.hasMatch()) {
                     static constexpr qreal above[] = {0, 2.0, 1.7, 1.4, 1.2, 1.2, 1.2};
                     const qreal gap = firstContent ? 0 : above[marker.capturedLength(1)] * base;
-                    // A blank line above already gives the paragraph gap.
-                    want.top = qMax<qreal>(0, gap - (previousBlank ? paragraphGap : 0));
+                    // A blank line above gives some of the room already.
+                    want.top = qMax<qreal>(0, gap - (previousBlank ? 0.85 * base : 0));
                 } else if (MarkdownHighlighter::isThematicBreak(text)) {
                     want.top = 0.8 * base;
                     want.bottom = 0.8 * base;
@@ -335,7 +326,6 @@ void BlockDecorations::applySpacing() {
         if (!blank)
             firstContent = false;
         previousBlank = blank;
-        blanks = blank ? blanks + 1 : 0;
         const QTextBlockFormat format = block.blockFormat();
         if (!qFuzzyCompare(format.topMargin() + 1, want.top + 1)
                 || !qFuzzyCompare(format.bottomMargin() + 1, want.bottom + 1)

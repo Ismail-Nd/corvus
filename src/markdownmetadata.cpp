@@ -331,3 +331,24 @@ MarkdownMetadata MarkdownMetadata::parse(const QString &text, bool outlineOnly) 
         result.code.append({fenceStart, int(text.size()) - fenceStart});
     return result;
 }
+
+QString withLineBreaks(const QString &markdown) {
+    static const QRegularExpression fence(QStringLiteral(R"(^[\s>]*(`{3,}|~{3,})([^`]*)$)"));
+    QStringList lines = QString(markdown).replace(QLatin1String("\r\n"), QLatin1String("\n")).split(QLatin1Char('\n'));
+    QString open;
+    for (int i = 0; i + 1 < lines.size(); ++i) {
+        const auto match = fence.match(lines.at(i));
+        if (match.hasMatch()) {
+            const QString marks = match.captured(1);
+            if (open.isEmpty())
+                open = marks;
+            else if (marks.startsWith(open) && match.captured(2).trimmed().isEmpty())
+                open.clear();
+            continue;
+        }
+        if (open.isEmpty() && !lines.at(i).trimmed().isEmpty() && !lines.at(i + 1).trimmed().isEmpty()
+                && !lines.at(i).endsWith(QLatin1Char('\\')))
+            lines[i] += QStringLiteral("  ");
+    }
+    return lines.join(QLatin1Char('\n'));
+}

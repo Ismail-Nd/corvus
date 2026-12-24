@@ -51,7 +51,8 @@ QString htmlOf(const QString &source) {
     QByteArray html;
     md_html(bytes.constData(), bytes.size(), [](const char *data, MD_SIZE size, void *out) {
         static_cast<QByteArray *>(out)->append(data, size);
-    }, &html, (MD_DIALECT_GITHUB & ~MD_FLAG_ADMONITIONS) | MD_FLAG_NOHTML | MD_FLAG_HIGHLIGHT, 0);
+    }, &html, (MD_DIALECT_GITHUB & ~MD_FLAG_ADMONITIONS) | MD_FLAG_NOHTML | MD_FLAG_HIGHLIGHT
+        | MD_FLAG_HARD_SOFT_BREAKS, 0);
     return QString::fromUtf8(html);
 }
 
@@ -185,7 +186,7 @@ struct Reader {
     }
 
     QString quotes(const QString &html) {
-        static const QRegularExpression quote(R"(<blockquote>\s*<p>\[!([\w-]+)\]([+-]?)[ \t]*(.*?)(?:</p>|\n)|</?blockquote>)");
+        static const QRegularExpression quote(R"(<blockquote>\s*<p>\[!([\w-]+)\]([+-]?)[ \t]*(.*?)(?:</p>|(?:<br>)?\n)|</?blockquote>)");
         static const QHash<QString, int> types = {
             {"abstract",6}, {"summary",6}, {"tldr",6}, {"tip",6}, {"hint",6}, {"important",6},
             {"success",2}, {"check",2}, {"done",2}, {"question",3}, {"help",3}, {"faq",3},

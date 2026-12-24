@@ -54,3 +54,7 @@ struct MarkdownMetadata {
     static MarkdownMetadata parse(const QString &text, bool outlineOnly = false);
     const Property *property(const QString &key) const;
 };
+
+// Markdown joins lines with a single break between them. A note shows them as
+// lines, so what leaves the app has each such break marked as one to keep.
+QString withLineBreaks(const QString &markdown);

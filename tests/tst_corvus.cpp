@@ -4099,6 +4099,39 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    // Lines set apart by one Return stay lines in the reading view and in
+    // whatever leaves the app.
+    void keepsSingleLineBreaks() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Lines.md");
+        const QString text = "# Title\nOne\nTwo\n\n> [!tip] Pack\n> Coat\n> Hat\n\n```\na\nb\n```\n\n"
+                             "|A|B|\n|---|---|\n|c|d|\n\n- x\n- y\n";
+        writeFile(path, text.toUtf8());
+        NoteIndex index;
+        index.root = dir.path();
+        index.update();
+        MarkdownRenderer renderer;
+        const auto html = renderer.renderNote(index, path, text).value("html").toString();
+        QTextDocument read;
+        read.setHtml(html);
+        const auto lines = [](const QTextDocument &doc) {
+            QStringList found;
+            for (const QString &line : doc.toPlainText().split('\n'))
+                if (!line.trimmed().isEmpty()) found << line.trimmed();
+            return found;
+        };
+        for (const char *line : {"Title", "One", "Two", "Pack", "Coat", "Hat", "a", "b"})
+            QVERIFY2(lines(read).contains(line), qPrintable(QString(line) + ": " + html));
+        QVERIFY2(!QRegularExpression("Pack\\s*<br").match(html).hasMatch(), qPrintable(html));
+        QTextDocument out;
+        out.setMarkdown(withLineBreaks(text));
+        QCOMPARE(withLineBreaks("One\r\nTwo\r\n"), QString("One  \nTwo\n"));
+        for (const char *line : {"Title", "One", "Two", "a", "b", "A", "d", "x", "y"})
+            QVERIFY2(lines(out).contains(line), qPrintable(QString(line) + ": " + out.toPlainText()));
+        QVERIFY(out.toHtml().contains("<table"));
+        QVERIFY(withLineBreaks(text).contains("```\na\nb\n```"));
+    }
+
     void previewsLiveAndSidebarNotes() {
         QTemporaryDir dir;
         const auto page = dir.filePath("Home.md");
@@ -4321,11 +4354,11 @@ private slots:
         QTRY_VERIFY(sizeOf(0) > sizeOf(5));
         QVERIFY(sizeOf(5) > body);
 
-        // Spacing is block margins: a blank line closes to the paragraph gap,
-        // a second one is a line to write on, and a heading gets room above.
-        QTRY_VERIFY(block(1).blockFormat().topMargin() < 0);
-        QVERIFY(block(3).blockFormat().topMargin() < 0);
-        QCOMPARE(block(4).blockFormat().topMargin(), 0);
+        // Spacing is block margins: a blank line is as tall as a written one,
+        // and a heading gets room above.
+        QTRY_VERIFY(block(1).blockFormat().bottomMargin() < 0);
+        for (int blank : {1, 3, 4})
+            QCOMPARE(block(blank).blockFormat().topMargin(), 0);
         QVERIFY(block(5).blockFormat().topMargin() > 0);
         QCOMPARE(doc->availableUndoSteps(), 0);
 
@@ -4363,10 +4396,10 @@ private slots:
 
         // Source drops the spacing and the overlays; Live brings them back.
         notes.window->setProperty("viewMode", "source");
-        QTRY_COMPARE(block(1).blockFormat().topMargin(), 0.0);
+        QTRY_COMPARE(block(1).blockFormat().bottomMargin(), 0.0);
         QTRY_COMPARE(model->rowCount(), 0);
         notes.window->setProperty("viewMode", "live");
-        QTRY_VERIFY(block(1).blockFormat().topMargin() < 0);
+        QTRY_VERIFY(block(1).blockFormat().bottomMargin() < 0);
 
         // Walk the caret through every block, then save: the same bytes.
         for (QTextBlock b = doc->begin(); b.isValid(); b = b.next()) {
@@ -5801,7 +5834,7 @@ private slots:
         QMetaObject::invokeMethod(editor, "forceActiveFocus");
         editor->setProperty("cursorPosition", text.length());
         QTest::keyClick(window, Qt::Key_Return);
-        QCOMPARE(editor->property("text").toString(), text + QStringLiteral("\n\n"));
+        QCOMPARE(editor->property("text").toString(), text + QStringLiteral("\n"));
 
         // Before a closing fence the caret is still in the code; before an
         // opening one it is not yet.
@@ -5813,7 +5846,7 @@ private slots:
         editor->setProperty("cursorPosition", 5);
         QTest::keyClick(window, Qt::Key_Return);
         QCOMPARE(editor->property("text").toString(),
-                 QStringLiteral("para\n\n\n```\ncode\n```"));
+                 QStringLiteral("para\n\n```\ncode\n```"));
 
         // Tilde fences hold code the same way.
         editor->setProperty("text", QStringLiteral("~~~\ncode"));
@@ -6393,6 +6426,29 @@ private slots:
             QTest::qWait(60);
             QCOMPARE(rect().y(), y);
         }
+        // So is every other blank line, however it was reached.
+        const QString lines = QStringLiteral("One.\nTwo.\n\nThree.\n\n\n\nFour.\n\n## Five\n\nSix.\n");
+        for (int at : {4, 10, 18, 19, 20, 27, 36, 42}) {
+            for (int returns : {0, 1, 2, 3}) {
+                // At the end of a written line there is no blank one yet.
+                if (!returns && lines.at(at - 1) != '\n') continue;
+                editor->setProperty("text", lines);
+                put(at);
+                for (int i = 0; i < returns; ++i) press(Qt::Key_Return, "\r");
+                const QRectF blank = rect();
+                press(Qt::Key_X, "x");
+                QCOMPARE(rect().y(), blank.y());
+                QCOMPARE(rect().height(), blank.height());
+                QTest::qWait(30);
+                QCOMPARE(rect().y(), blank.y());
+            }
+        }
+        editor->setProperty("text", text);
+        put(end);
+
+        const auto shots = qEnvironmentVariable("CORVUS_SHOTS");
+        if (!shots.isEmpty()) notes.window->grabWindow().save(shots + "/caret.png");
+
         // A heading's caret is full height before its title has a letter.
         press(Qt::Key_Return, "\r");
         press(Qt::Key_NumberSign, "#");
@@ -7262,14 +7318,20 @@ private slots:
         };
         auto returnKey = [&] { QTest::keyClick(window, Qt::Key_Return); };
 
-        // Ending a paragraph leaves the blank line that separates it from the
-        // next one.
+        // One Return is one line.
         load(QStringLiteral("one\n\ntwo"), 8);
         returnKey();
-        QCOMPARE(text(), QStringLiteral("one\n\ntwo\n\n"));
+        QCOMPARE(text(), QStringLiteral("one\n\ntwo\n"));
+        load(QStringLiteral("one\ntwo"), 3);
+        returnKey();
+        QCOMPARE(text(), QStringLiteral("one\n\ntwo"));
 
-        // On a line that is already blank there is nothing to separate from,
-        // so Return is worth one line, not two.
+        // Under a table a blank line keeps what follows out of its rows.
+        load(QStringLiteral("| a |\n| - |\n| b |"), 17);
+        returnKey();
+        QCOMPARE(text(), QStringLiteral("| a |\n| - |\n| b |\n\n"));
+
+        // On a line that is already blank it is worth the same.
         load(QStringLiteral("one\n\ntwo"), 4);
         returnKey();
         QCOMPARE(text(), QStringLiteral("one\n\n\ntwo"));
@@ -7286,12 +7348,11 @@ private slots:
         returnKey();
         QCOMPARE(text(), QStringLiteral("one\n \n \ntwo"));
 
-        // A selection dragged right to left leaves the caret on the blank line
-        // it began on, but the break lands on the line it leaves behind.
+        // A selection gives way to the break, whichever way it was dragged.
         load(QStringLiteral("one\n\ntwo"), 7);
         QMetaObject::invokeMethod(editor, "moveCursorSelection", Q_ARG(int, 4));
         returnKey();
-        QCOMPARE(text(), QStringLiteral("one\n\n\no"));
+        QCOMPARE(text(), QStringLiteral("one\n\no"));
 
         // A list carries its marker down, and an item left empty drops the
         // marker to end the list.
@@ -7457,7 +7518,7 @@ private slots:
         QCOMPARE(text(), QStringLiteral("```\n- a\t\n```"));
     }
 
-    void closesParagraphBreaksOnBackspace() {
+    void takesBackAReturnOnBackspace() {
         const QString mainQmlPath = QFINDTESTDATA("../src/Main.qml");
         QVERIFY(!mainQmlPath.isEmpty());
 
@@ -7488,123 +7549,21 @@ private slots:
         auto returnKey = [&] { QTest::keyClick(window, Qt::Key_Return); };
         auto backspaceKey = [&] { QTest::keyClick(window, Qt::Key_Backspace); };
 
-        // Backspace at the head of a paragraph closes the whole break above
-        // it, so the two paragraphs join in one press rather than two, and
-        // the caret lands where they meet.
-        load(QStringLiteral("one\n\ntwo"), 5);
-        backspaceKey();
-        QCOMPARE(text(), QStringLiteral("onetwo"));
-        QCOMPARE(caret(), 3);
-
-        // Ending a paragraph writes both breaks at once, and one Backspace
-        // takes both back. A Return on the blank line of "one\n\n\ntwo" can
-        // leave this very document with the caret in this very place, so it
-        // is not provenance that decides here: it is that the gap is left
-        // standing either way, and this is much the commoner press.
-        load(QStringLiteral("one\n\ntwo"), 3);
-        returnKey();
-        QCOMPARE(text(), QStringLiteral("one\n\n\n\ntwo"));
-        backspaceKey();
-        QCOMPARE(text(), QStringLiteral("one\n\ntwo"));
-        QCOMPARE(caret(), 3);
-
-        // Which is what a Return inside a wide gap costs: the same rule reads
-        // this as the paragraph-ending press it cannot be told apart from, so
-        // the writer gets back one blank line fewer than they had. The gap
-        // still separates the paragraphs, and one more Return returns it.
-        load(QStringLiteral("one\n\n\n\ntwo"), 4);
-        returnKey();
-        QCOMPARE(text(), QStringLiteral("one\n\n\n\n\ntwo"));
-        backspaceKey();
-        QCOMPARE(text(), QStringLiteral("one\n\n\ntwo"));
-        QCOMPARE(caret(), 3);
-
-        // Return on a blank line writes a single break, so Backspace must
-        // take back a single break too. Closing the pair behind the caret
-        // would swallow the separator that was there beforehand and leave
-        // the two paragraphs with nothing between them.
-        load(QStringLiteral("one\n\ntwo"), 4);
-        returnKey();
-        QCOMPARE(text(), QStringLiteral("one\n\n\ntwo"));
-        backspaceKey();
-        QCOMPARE(text(), QStringLiteral("one\n\ntwo"));
-
-        // The same holds however far the gap has grown: each Return is worth
-        // one Backspace.
-        load(QStringLiteral("one\n\ntwo"), 4);
-        returnKey();
-        returnKey();
-        QCOMPARE(text(), QStringLiteral("one\n\n\n\ntwo"));
-        backspaceKey();
-        backspaceKey();
-        QCOMPARE(text(), QStringLiteral("one\n\ntwo"));
-
-        // A line with nothing but spaces on it is a blank line, and Return
-        // above one writes a single break there too.
-        load(QStringLiteral("one\n  \ntwo"), 4);
-        returnKey();
-        QCOMPARE(text(), QStringLiteral("one\n\n  \ntwo"));
-        backspaceKey();
-        QCOMPARE(text(), QStringLiteral("one\n  \ntwo"));
-
-        // On the blank line a document ends with, the two Returns leave the
-        // same text behind and no reading of it says which was pressed.
-        // Backspace takes one break, because taking two would carry off the
-        // line the document already ended with.
-        load(QStringLiteral("one\n"), 4);
-        returnKey();
-        QCOMPARE(text(), QStringLiteral("one\n\n"));
-        backspaceKey();
-        QCOMPARE(text(), QStringLiteral("one\n"));
-
-        // Which costs the paragraph that ends a document a second press,
-        // and that is the whole of what it costs: nothing is lost on the
-        // way through.
-        load(QStringLiteral("one\n\ntwo"), 8);
-        returnKey();
-        QCOMPARE(text(), QStringLiteral("one\n\ntwo\n\n"));
-        backspaceKey();
-        QCOMPARE(text(), QStringLiteral("one\n\ntwo\n"));
-        backspaceKey();
-        QCOMPARE(text(), QStringLiteral("one\n\ntwo"));
-
-        // An empty document is a blank line, so it takes two Returns to open
-        // a gap and two Backspaces to close it again.
-        load(QString(), 0);
-        returnKey();
-        returnKey();
-        QCOMPARE(text(), QStringLiteral("\n\n"));
-        backspaceKey();
-        QCOMPARE(text(), QStringLiteral("\n"));
-        backspaceKey();
-        QCOMPARE(text(), QString());
-
-        // A document holding nothing but spaces is a blank line as well, and
-        // the spaces are text: they must still be there at the end of it.
-        load(QStringLiteral("   "), 3);
-        returnKey();
-        returnKey();
-        QCOMPARE(text(), QStringLiteral("   \n\n"));
-        backspaceKey();
-        backspaceKey();
-        QCOMPARE(text(), QStringLiteral("   "));
-
-        // Return at the very head of a document writes both breaks, since
-        // the paragraph below it is not blank, and one Backspace takes them.
-        load(QStringLiteral("two"), 0);
-        returnKey();
-        QCOMPARE(text(), QStringLiteral("\n\ntwo"));
-        backspaceKey();
-        QCOMPARE(text(), QStringLiteral("two"));
-        QCOMPARE(caret(), 0);
-
-        // Spaces left on the line above a break do not make the break any
-        // less of one: Return between them and the paragraph below wrote
-        // both of these, so Backspace still takes both.
-        load(QStringLiteral("one\n  \n\ntwo"), 8);
-        backspaceKey();
-        QCOMPARE(text(), QStringLiteral("one\n  two"));
-        QCOMPARE(caret(), 6);
+        // One Backspace takes back one Return, wherever it was pressed.
+        struct Case { const char *text; int position; };
+        for (const Case &c : {Case{"one\n\ntwo", 3}, {"one\n\ntwo", 4}, {"one\n\ntwo", 5}, {"one\n\ntwo", 8},
+                              {"one\ntwo", 3}, {"one\n  \ntwo", 4}, {"one\n", 4}, {"two", 0}, {"two", 1},
+                              {"", 0}, {"   ", 3}}) {
+            const QString content = QString::fromUtf8(c.text);
+            for (int presses : {1, 2, 3}) {
+                load(content, c.position);
+                for (int i = 0; i < presses; ++i) returnKey();
+                QCOMPARE(text(), QString(content).insert(c.position, QString(presses, '\n')));
+                for (int i = 0; i < presses; ++i) backspaceKey();
+                QCOMPARE(text(), content);
+                QCOMPARE(caret(), c.position);
+            }
+        }
     }
 
     void unsavedChangesDialogSupportsAltMnemonics() {

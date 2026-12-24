@@ -1,4 +1,5 @@
 #include "noteslibrary.h"
+#include "markdownmetadata.h"
 #include "boarditem.h"
 #include "homestats.h"
 #include "templates.h"
@@ -707,7 +708,7 @@ QString render(const QString &target, const QString &markdown, bool pdf) {
         return file.errorString();
     QTextDocument doc;
     doc.setDefaultFont(QFont("Sans Serif", 11));
-    doc.setMarkdown(markdown);
+    doc.setMarkdown(withLineBreaks(markdown));
     if (pdf) {
         QPdfWriter writer(&file);
         writer.setPageSize(QPageSize(QPageSize::A4));

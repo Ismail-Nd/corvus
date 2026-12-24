@@ -630,7 +630,7 @@ void Backend::printDocument() {
                                                : QGuiApplication::primaryScreen();
         rendered.setDefaultFont(printFont(m_document->defaultFont(),
                                           screen ? screen->logicalDotsPerInchY() : 0.0));
-        rendered.setMarkdown(currentDocumentText());
+        rendered.setMarkdown(withLineBreaks(currentDocumentText()));
         rendered.print(&printer);
     }
 }
@@ -644,7 +644,7 @@ void Backend::newWindow() {
 
 void Backend::copyAsHtml() {
     QTextDocument rendered;
-    rendered.setMarkdown(currentDocumentText());
+    rendered.setMarkdown(withLineBreaks(currentDocumentText()));
 
     // Drop Qt's fixed fonts and margins from the body and blocks, so the pasted
     // text takes on the destination's own typeface and paragraph spacing.
