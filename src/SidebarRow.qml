@@ -21,6 +21,9 @@ Item {
     property int depth: 0
     property bool expandable: false
     property bool expanded: false
+    property bool marked: false
+    property bool multiSelectable: false
+    signal toggleSelection()
     property bool current: false
     // The row the tree's keyboard cursor is on, while the tree has focus.
     property bool keySelected: false
@@ -49,7 +52,7 @@ Item {
     Accessible.name: label
     Accessible.description: detail
     Accessible.selectable: true
-    Accessible.selected: current
+    Accessible.selected: current || marked
     Accessible.focused: keySelected
     Accessible.expandable: expandable
     Accessible.expanded: expandable && expanded
@@ -88,11 +91,11 @@ Item {
         anchors.rightMargin: ui.s(8)
         anchors.bottomMargin: ui.s(2)
         radius: ui.radiusSmall
-        color: row.keySelected ? ui.selection
+        color: row.marked || row.keySelected ? ui.selection
              : row.current ? ui.selected
              : mouse.containsMouse && !row.renaming ? ui.hover : "transparent"
-        border.width: row.dropTarget ? 2 : row.keySelected ? 1 : 0
-        border.color: row.dropTarget ? ui.accent : ui.selectionOutline
+        border.width: row.marked || row.dropTarget ? 2 : row.keySelected ? 1 : 0
+        border.color: row.marked || row.dropTarget ? ui.accent : ui.selectionOutline
         // "You are here" carries a 2 px accent edge at the row's leading side.
         Rectangle {
             visible: row.current
@@ -216,6 +219,7 @@ Item {
         onClicked: function(event) {
             if (event.button === Qt.RightButton) row.contextRequested(event.x, event.y);
             else if (row.expandable) row.toggled();
+            else if (row.multiSelectable && (event.modifiers & Qt.ControlModifier)) row.toggleSelection();
             else row.clicked();
         }
     }

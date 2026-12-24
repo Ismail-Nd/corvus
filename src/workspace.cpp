@@ -891,6 +891,93 @@ void Workspace::splitPane(bool down) {
     createTab(tab.pending.isEmpty() ? tab.document->fileUrl() : tab.pending, next);
 }
 
+// Keep tab identities stable throughout a drop. Repairing an empty source
+// pane between moves would renumber the destination for the remaining tabs.
+void Workspace::dropNotes(const QList<int> &rows, const QStringList &paths, int pane,
+                          int groupId, const QString &edge, bool header) {
+    if (pane < 0 || pane >= m_panes.size() || (rows.isEmpty() == paths.isEmpty()))
+        return;
+    QList<int> moving;
+    QList<QUrl> opening;
+    for (int row : rows) {
+        if (row < 0 || row >= rowCount())
+            return;
+        if (!moving.contains(row))
+            moving.append(row);
+    }
+    if (groupId && std::none_of(m_tabs.cbegin(), m_tabs.cend(), [&](const Tab &t) {
+            return t.group == groupId && t.pane == pane;
+        }))
+        return;
+    for (const auto &path : paths) {
+        const QFileInfo file(path);
+        if (!file.isFile() || file.isSymLink() || !file.isReadable())
+            return;
+        const auto url = QUrl::fromLocalFile(file.absoluteFilePath());
+        // A file dropped on an edge opens another view. Inside a pane
+        // reuse the existing tab, including any unsaved changes.
+        int found = -1;
+        if (edge.isEmpty()) {
+            for (int i = 0; i < rowCount(); ++i) {
+                const auto &t = m_tabs.at(i);
+                if (t.pane == pane && (t.pending == url || t.document->fileUrl() == url)) {
+                    found = i;
+                    break;
+                }
+            }
+        }
+        if (found >= 0) {
+            if (!moving.contains(found)) moving.append(found);
+        } else if (!opening.contains(url)) {
+            opening.append(url);
+        }
+    }
+    if (!edge.isEmpty()) {
+        const bool down = edge == "top" || edge == "bottom";
+        const bool before = edge == "left" || edge == "top";
+        if (groupId || header || m_panes.size() >= 16 || (!down && !before && edge != "right"))
+            return;
+        // A single tab dropped against its own edge needs a second view,
+        // otherwise moving it would immediately collapse the original pane.
+        if (!moving.isEmpty()) {
+            int left = 0;
+            for (int i = 0; i < rowCount(); ++i)
+                if (m_tabs.at(i).pane == pane && !moving.contains(i)) ++left;
+            if (!left) {
+                const int keep = m_panes.at(pane).active;
+                moving.removeOne(keep);
+                if (moving.isEmpty()) {
+                    const auto &tab = m_tabs.at(keep);
+                    const auto url = tab.pending.isEmpty() ? tab.document->fileUrl() : tab.pending;
+                    if (!url.isLocalFile()) return;
+                    opening.append(url);
+                }
+            }
+        }
+        const int next = m_panes.size();
+        m_tree = changeLeaf(m_tree, pane, QJsonObject{{"a", before ? next : pane},
+                            {"b", before ? pane : next}, {"down", down}, {"ratio", 0.5}});
+        m_panes.append(Pane{});
+        pane = next;
+    }
+    for (const auto &url : opening) {
+        createTab(url, pane);
+        moving.append(rowCount() - 1);
+    }
+    for (int row : std::as_const(moving)) {
+        auto &tab = m_tabs[row];
+        if (tab.pane != pane || header) tab.group = groupId;
+        tab.pane = pane;
+        if (groupId && tab.pinned) {
+            tab.pinned = false;
+            emit dataChanged(index(row), index(row), {PinnedRole});
+        }
+    }
+    pruneGroups();
+    m_active = moving.last();
+    repairPanes();
+}
+
 void Workspace::resizeSplit(const QString &branch, double ratio) {
     if (!qIsFinite(ratio))
         return;

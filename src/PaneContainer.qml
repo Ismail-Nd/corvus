@@ -197,26 +197,47 @@ Item {
             DropArea {
                 id: dropZone
                 anchors.fill: parent
-                keys: ["corvus-tab"]
-                readonly property var strip: { const island = islands.itemAt(overlay.index); return island ? island.strip : null; }
-                function groupUnder(point) { return strip && point.y <= root.header ? strip.groupAt(mapToItem(strip, point.x, point.y)) : 0; }
-                onPositionChanged: drag => { if (strip) strip.dropGroup = groupUnder(drag); }
+                keys: ["corvus-tab", "corvus/note", "corvus/files"]
+                property var strip: null
+                property string edge: ""
+                function targetAt(point) {
+                    strip = islands.itemAt(overlay.index)?.strip || null;
+                    const header = point.y <= root.header;
+                    const group = header && strip ? strip.groupAt(mapToItem(strip, point.x, point.y)) : 0;
+                    if (strip) strip.dropGroup = group;
+                    edge = "";
+                    if (!header && root.panes.length < 16) {
+                        const x = Math.min(point.x, width - point.x);
+                        const y = Math.min(point.y - root.header, height - point.y);
+                        if (x <= y && x < Math.min(width / 4, root.ui.s(96)))
+                            edge = point.x < width / 2 ? "left" : "right";
+                        else if (y < Math.min((height - root.header) / 4, root.ui.s(96)))
+                            edge = point.y < height / 2 ? "top" : "bottom";
+                    }
+                    return group;
+                }
+                onEntered: drag => targetAt(drag)
+                onPositionChanged: drag => targetAt(drag)
                 onExited: if (strip) strip.dropGroup = 0
-                // On a group's tabs it joins the group; elsewhere along the
-                // tabs it leaves the one it was in.
                 onDropped: drop => {
-                    const from = drop.source.tabIndex, to = overlay.index, group = groupUnder(drop), tabs = drop.y <= root.header;
+                    const group = targetAt(drop);
+                    const header = drop.y <= root.header;
+                    const rows = drop.source.rows ? drop.source.rows() : [];
+                    const paths = drop.source.paths ? drop.source.paths.slice() : [];
                     if (strip) strip.dropGroup = 0;
                     drop.acceptProposedAction();
-                    Qt.callLater(function() {
-                        root.workspace.moveTab(from, to);
-                        if (group) root.workspace.groupTab(from, group);
-                        else if (tabs) root.workspace.ungroupTab(from);
-                    });
+                    drop.source.finishDrop();
+                    // Let the drag finish before moving or destroying delegates.
+                    Qt.callLater(root.workspace.dropNotes, rows, paths, overlay.index, group, edge, header);
                 }
                 Rectangle {
-                    anchors.fill: parent
-                    visible: dropZone.containsDrag
+                    objectName: "snapPreview" + overlay.index
+                    readonly property string edge: dropZone.edge
+                    visible: dropZone.containsDrag && !dropZone.strip?.dropGroup
+                    width: parent.width * (edge === "left" || edge === "right" ? 0.5 : 1)
+                    height: parent.height * (edge === "top" || edge === "bottom" ? 0.5 : 1)
+                    x: edge === "right" ? width : 0
+                    y: edge === "bottom" ? height : 0
                     radius: root.ui.islandRadius
                     color: root.ui.withAlpha(root.ui.accent, 0.1)
                     border.color: root.ui.accent

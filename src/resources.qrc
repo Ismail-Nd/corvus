@@ -35,6 +35,7 @@
         <file alias="NotesSidebar.qml">NotesSidebar.qml</file>
         <file alias="SearchView.qml">SearchView.qml</file>
         <file alias="TabStrip.qml">TabStrip.qml</file>
+        <file>DragSelection.qml</file>
         <file>PaneContainer.qml</file>
         <file>SnapshotSheet.qml</file>
         <file>Island.qml</file>

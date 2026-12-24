@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 Rectangle {
     id: sidebar
+    DragSelection { id: selection }
     required property var ui
     required property var workspace
     required property var library
@@ -127,12 +128,14 @@ Rectangle {
     Connections {
         target: sidebar.workspace
         function onFolderChanged() {
+            selection.clear();
             sidebar.view = "files";
             sidebar.cursor = -1;
             searchField.clear();
         }
     }
     onViewChanged: {
+        selection.clear();
         scroller.contentY = 0;
         cursor = -1;
         editingPath = "";
@@ -546,6 +549,7 @@ Rectangle {
             Accessible.name: qsTr("Files")
             Keys.onPressed: function(event) {
                 if (event.key === Qt.Key_Escape) {
+                    selection.clear();
                     sidebar.dismissed();
                     event.accepted = true;
                     return;
@@ -571,7 +575,12 @@ Rectangle {
                 acceptedButtons: Qt.LeftButton
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 onActiveChanged: {
-                    if (active && dragGhost.sourcePath !== "") dragGhost.Drag.active = true;
+                    if (active && dragGhost.sourcePath !== "") {
+                        const preview = sidebar.Window.window?.pagePreview;
+                        if (preview) preview.close();
+                        dragGhost.paths = selection.forDrag(dragGhost.sourcePath);
+                        dragGhost.Drag.active = true;
+                    }
                     else if (dragGhost.Drag.active) dragGhost.Drag.drop();
                     if (!active) dragGhost.sourcePath = "";
                 }
@@ -738,6 +747,9 @@ Rectangle {
                         readonly property bool chosen: modelData.directory && sidebar.openFolder !== ""
                             && modelData.path === sidebar.workspace.folderPath + "/" + sidebar.openFolder
                         iconName: chosen ? "folder-open" : modelData.directory ? "folder" : modelData.reference || "file"
+                        multiSelectable: !modelData.directory
+                        marked: selection.items.includes(modelData.path)
+                        onToggleSelection: selection.toggle(modelData.path)
                         current: !modelData.directory && modelData.url.toString() === sidebar.currentUrl
                         holdsCurrent: expandable && !expanded && sidebar.currentUrl.startsWith(modelData.url.toString() + "/")
                         keySelected: scroller.activeFocus && sidebar.cursor === index
@@ -763,6 +775,7 @@ Rectangle {
                         }
                         onClicked: {
                             sidebar.cursor = index;
+                            selection.clear();
                             const now = Date.now();
                             const elapsed = now - lastClick;
                             if (current && elapsed > Qt.styleHints.mouseDoubleClickInterval && elapsed < 1200
@@ -945,8 +958,14 @@ Rectangle {
     component PreviewHover: HoverHandler {
         required property string path
         readonly property var preview: sidebar.Window.window ? sidebar.Window.window.pagePreview : null
-        onPointChanged: if (preview && hovered && path)
-            preview.track(parent, point.position.x, point.position.y, path, 0, point.modifiers, 600)
+        onPointChanged: {
+            if (!preview || !hovered || !path) return;
+            // Ctrl-click selects files. Do not cover the next row with
+            // an instant preview while the user is building a selection.
+            if ((point.modifiers & Qt.ControlModifier) || selection.items.length || dragHandler.active)
+                preview.leave(parent);
+            else preview.track(parent, point.position.x, point.position.y, path, 0, point.modifiers, 600);
+        }
         onHoveredChanged: if (preview && !hovered) preview.leave(parent)
     }
 
@@ -960,7 +979,14 @@ Rectangle {
         detail: model.folder
         iconName: "file"
         current: model.url.toString() === sidebar.currentUrl
-        onClicked: sidebar.openUrl(model.url)
+        multiSelectable: true
+        marked: selection.items.includes(model.path)
+        onToggleSelection: selection.toggle(model.path)
+        onPressedAt: {
+            dragGhost.sourcePath = model.path;
+            dragGhost.label = label;
+        }
+        onClicked: { selection.clear(); sidebar.openUrl(model.url); }
         onContextRequested: function(px, py) {
             sidebar.context({ path: model.path, url: model.url, name: model.fileName }, noteRow, px, py);
         }
@@ -968,23 +994,28 @@ Rectangle {
 
     Item {
         id: dragGhost
+        property var paths: []
+        function finishDrop() { selection.clear(); }
         property string sourcePath
         property string label
         visible: Drag.active
-        x: scroller.x + dragHandler.centroid.position.x
-        y: scroller.y + dragHandler.centroid.position.y
+        parent: Overlay.overlay
+        readonly property point pointer: scroller.mapToItem(parent, dragHandler.centroid.position.x, dragHandler.centroid.position.y)
+        x: pointer.x
+        y: pointer.y
         z: 1000
         width: ghostLabel.implicitWidth + ui.s(24)
         height: ui.rowHeight
         Drag.source: dragGhost
-        Drag.keys: ["corvus/note"]
+        // A multiple selection must never move just one file on disk.
+        Drag.keys: paths.length > 1 ? ["corvus/files"] : ["corvus/note"]
         Drag.supportedActions: Qt.MoveAction
         Drag.proposedAction: Qt.MoveAction
         Rectangle { anchors.fill: parent; radius: ui.radiusSmall; color: ui.floating; border.color: ui.outline }
         Label {
             id: ghostLabel
             anchors.centerIn: parent
-            text: qsTr("Move %1").arg(dragGhost.label)
+            text: dragGhost.paths.length > 1 ? qsTr("%n notes", "", dragGhost.paths.length) : dragGhost.label
             textFormat: Text.PlainText
             color: ui.text
             font.family: ui.uiFont; font.pixelSize: ui.small

@@ -9,6 +9,12 @@ Rectangle {
     required property var ui
     required property var workspace
     required property var host
+    DragSelection { id: selection }
+    Connections {
+        target: strip.workspace
+        function onRowsRemoved() { selection.clear(); }
+        function onModelReset() { selection.clear(); }
+    }
     property int paneIndex: 0
     readonly property var pane: workspace.panes[paneIndex] || { tabs: [], active: -1, stacked: false, groups: [] }
     readonly property var groups: pane.groups || []
@@ -165,6 +171,7 @@ Rectangle {
                         readonly property var place: strip.places.tabs[index] || { x: 0, width: 0, shown: false }
                         readonly property var group: strip.groupOf(index)
                         readonly property bool active: strip.pane.active === index
+                        readonly property bool marked: selection.items.includes(document)
                         readonly property bool folded: strip.pane.stacked && !active
                         readonly property bool hovered: tabMouse.containsMouse || closeButton.hovered
                         visible: paneId === strip.paneIndex && place.shown
@@ -182,11 +189,11 @@ Rectangle {
                         Accessible.description: (tab.group && tab.group.name ? qsTr("In group %1").arg(tab.group.name) + ". " : "")
                                                 + (tab.dirty ? qsTr("Unsaved changes") : tab.pinned ? qsTr("Pinned") : "")
                         Accessible.selectable: true
-                        Accessible.selected: active
+                        Accessible.selected: active || marked
                         Accessible.onPressAction: choose()
                         // One stop for Tab; the arrows go along the strip.
                         activeFocusOnTab: active || activeFocus
-                        function choose() { strip.workspace.activeIndex = index; strip.host.focusEditor(); }
+                        function choose() { selection.clear(); strip.workspace.activeIndex = index; strip.host.focusEditor(); }
                         function neighbour(delta) {
                             for (let at = position + delta; at >= 0 && at < strip.pane.tabs.length; at += delta) {
                                 const next = tabs.itemAt(strip.pane.tabs[at]);
@@ -215,10 +222,10 @@ Rectangle {
                             // The open note wears the accent, in the pane the
                             // keyboard is in; another pane's open one is grey.
                             objectName: "tabPill"
-                            color: tab.active ? (strip.here ? strip.ui.withAlpha(strip.ui.accent, strip.ui.dark ? 0.28 : 0.18) : strip.ui.selected)
+                            color: tab.marked ? strip.ui.selection : tab.active ? (strip.here ? strip.ui.withAlpha(strip.ui.accent, strip.ui.dark ? 0.28 : 0.18) : strip.ui.selected)
                                  : tab.hovered ? strip.ui.hover : "transparent"
-                            border.width: tab.activeFocus ? 2 : tab.active ? 1 : 0
-                            border.color: tab.activeFocus || strip.here ? strip.ui.accent : strip.ui.outline
+                            border.width: tab.marked || tab.activeFocus ? 2 : tab.active ? 1 : 0
+                            border.color: tab.marked || tab.activeFocus || strip.here ? strip.ui.accent : strip.ui.outline
                         }
                         MouseArea {
                             id: tabMouse
@@ -228,6 +235,7 @@ Rectangle {
                             preventStealing: true
                             drag.target: ghost
                             drag.threshold: 8
+                            drag.smoothed: false
                             onPressed: mouse => {
                                 const pt = mapToItem(ghost.parent, mouse.x, mouse.y);
                                 ghost.x = pt.x - ghost.width / 2;
@@ -238,13 +246,19 @@ Rectangle {
                             onClicked: function(event) {
                                 if (event.button === Qt.RightButton) contextMenu.popup();
                                 else if (event.button === Qt.MiddleButton) { if (!tab.pinned) strip.closeTab(tab.index); }
+                                else if (event.modifiers & Qt.ControlModifier) selection.toggle(tab.document);
                                 else tab.choose();
                             }
                         }
                         Rectangle {
                             id: ghost
                             parent: Overlay.overlay
-                            property int tabIndex: tab.index
+                            Drag.source: ghost
+                            function rows() {
+                                const selected = selection.forDrag(tab.document);
+                                return strip.pane.tabs.filter(i => selected.includes(tabs.itemAt(i).document));
+                            }
+                            function finishDrop() { selection.clear(); }
                             width: strip.ui.s(136); height: strip.ui.pillHeight
                             radius: height / 2
                             color: strip.ui.floating
@@ -257,7 +271,8 @@ Rectangle {
                             Label {
                                 anchors.centerIn: parent
                                 width: parent.width - strip.ui.gap24
-                                text: tab.tabTitle
+                                text: tab.marked && selection.items.length > 1
+                                      ? qsTr("%n tabs", "", selection.items.length) : tab.tabTitle
                                 textFormat: Text.PlainText
                                 elide: Text.ElideMiddle
                                 font.pixelSize: strip.ui.small

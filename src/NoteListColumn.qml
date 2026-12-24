@@ -9,6 +9,8 @@ Island {
     id: column
     required property var library
     signal openUrl(url location)
+    DragSelection { id: selection }
+    onVisibleChanged: selection.clear()
     property int revision: 0
     Connections {
         target: column.library
@@ -70,17 +72,56 @@ Island {
             hoverEnabled: true
             Accessible.name: title
             Accessible.description: snippet
-            Accessible.selected: current
+            readonly property bool marked: selection.items.includes(path)
+            Accessible.selected: current || marked
             Keys.onReturnPressed: click()
             Keys.onEnterPressed: click()
             Keys.onUpPressed: if (index > 0) { list.positionViewAtIndex(index - 1, ListView.Contain); list.itemAtIndex(index - 1).forceActiveFocus(Qt.TabFocusReason); }
             Keys.onDownPressed: if (index + 1 < list.count) { list.positionViewAtIndex(index + 1, ListView.Contain); list.itemAtIndex(index + 1).forceActiveFocus(Qt.TabFocusReason); }
-            onClicked: column.openUrl(url)
+            onClicked: { selection.clear(); column.openUrl(url); }
+            MouseArea {
+                id: pointer
+                anchors.fill: parent
+                drag.target: ghost
+                drag.threshold: 8
+                drag.smoothed: false
+                preventStealing: true
+                onPressed: event => {
+                    const pt = mapToItem(ghost.parent, event.x, event.y);
+                    ghost.x = pt.x;
+                    ghost.y = pt.y;
+                }
+                onClicked: event => {
+                    if (event.modifiers & Qt.ControlModifier) selection.toggle(card.path);
+                    else card.click();
+                }
+                onReleased: if (ghost.Drag.active) ghost.Drag.drop()
+                onCanceled: ghost.Drag.cancel()
+            }
+            Label {
+                id: ghost
+                parent: Overlay.overlay
+                visible: pointer.drag.active
+                Drag.source: ghost
+                Drag.active: pointer.drag.active
+                Drag.keys: ["corvus/files"]
+                readonly property var paths: card.marked ? selection.items : [card.path]
+                function finishDrop() { selection.clear(); }
+                text: paths.length > 1 ? qsTr("%n notes", "", paths.length) : card.title
+                textFormat: Text.PlainText
+                padding: column.ui.gap8
+                color: column.ui.text
+                background: Rectangle {
+                    color: column.ui.floating
+                    border.color: column.ui.accent
+                    radius: column.ui.radiusSmall
+                }
+            }
             background: Rectangle {
                 radius: column.ui.gap8
-                color: card.down ? column.ui.pressed : card.current ? column.ui.selected
+                color: card.marked ? column.ui.selection : card.down ? column.ui.pressed : card.current ? column.ui.selected
                      : card.hovered || card.visualFocus ? column.ui.hover : column.ui.stripe
-                border.color: card.visualFocus ? column.ui.selectionOutline : "transparent"
+                border.color: card.marked ? column.ui.accent : card.visualFocus ? column.ui.selectionOutline : "transparent"
             }
             contentItem: ColumnLayout {
                 spacing: column.ui.gap4

@@ -71,6 +71,10 @@
     "one": "%n more",
     "other": "%n more"
   },
+  "%n notes": {
+    "one": "%n note",
+    "other": "%n notes"
+  },
   "%n notes edited": {
     "one": "%n note edited",
     "other": "%n notes edited"
@@ -588,7 +592,6 @@
   "Moss": "Moss",
   "Most active": "Most active",
   "Move": "Move",
-  "Move %1": "Move %1",
   "Move around": "Move around",
   "Move folder and contents to trash?": "Move folder and contents to trash?",
   "Move note to trash?": "Move note to trash?",

@@ -71,6 +71,10 @@
     "one": "%n mere",
     "other": "%n flere"
   },
+  "%n notes": {
+    "one": "%n note",
+    "other": "%n noter"
+  },
   "%n notes edited": {
     "one": "%n redigeret note",
     "other": "%n redigerede noter"
@@ -588,7 +592,6 @@
   "Moss": "Mos",
   "Most active": "Mest aktiv",
   "Move": "Flyt",
-  "Move %1": "Flyt %1",
   "Move around": "Flyt rundt",
   "Move folder and contents to trash?": "Flyt mappen og dens indhold til papirkurven?",
   "Move note to trash?": "Flyt note til papirkurven?",

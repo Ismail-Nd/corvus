@@ -6379,6 +6379,106 @@ private slots:
         if (!shots.isEmpty()) { QTest::qWait(300); notes.window->grabWindow().save(shots + "/tip.png"); }
     }
 
+    void dragNotesIntoGroupsAndSplits() {
+        QTemporaryDir vault;
+        QStringList paths;
+        for (const auto &name : {"Lake", "Ridge", "Valley", "Forest", "Hill", "Stream"}) {
+            paths << vault.filePath(QString(name) + ".md");
+            writeFile(paths.last(), "# " + QByteArray(name) + "\n");
+        }
+        NotesWindow notes(vault.path());
+        QVERIFY(notes.ok);
+        auto *ws = workspaceOf(notes);
+        auto *window = notes.window;
+        window->resize(1440, 900);
+        for (int i = 0; i < 4; ++i) QVERIFY(notes.open(paths[i]));
+        ws->removeTab(0);
+        const int id = ws->groupTab(0);
+        ws->editGroup(id, "Places", 2);
+        const auto item = [&](const QString &name) { return findInWindow<QQuickItem *>(window, name); };
+        const auto center = [](QQuickItem *it) { return it->mapToScene(it->boundingRect().center()).toPoint(); };
+        const auto drag = [&](QQuickItem *source, QPoint end, QString side = {}) {
+            QVERIFY(source && source->isVisible());
+            const auto start = center(source);
+            QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+            for (int i = 1; i <= 10; ++i)
+                QTest::mouseMove(window, start + (end - start) * i / 10, 18);
+            QTest::qWait(60);
+            auto *preview = item("snapPreview0");
+            const bool highlighted = preview && preview->isVisible() && preview->property("edge").toString() == side;
+            QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, end);
+            if (!side.isEmpty()) QVERIFY(highlighted);
+            QTest::qWait(240);
+        };
+        const auto members = [&] {
+            return ws->panes().first().toMap()["groups"].toList().value(0).toMap()["tabs"].toList();
+        };
+        QTest::qWait(250);
+        auto *chip = item("groupChip0");
+        QVERIFY(chip && item("tab1") && item("tab2") && item("tab3"));
+        drag(item("tab1"), center(chip));
+        QTRY_COMPARE(members(), (QVariantList{0, 1}));
+        const auto select = [&](QQuickItem *it) {
+            QTest::mouseClick(window, Qt::LeftButton, Qt::ControlModifier, center(it));
+        };
+        select(item("tab2"));
+        select(item("tab3"));
+        QCOMPARE(ws->activeIndex(), 1);
+        drag(item("tab2"), center(chip));
+        QTRY_COMPARE(members(), (QVariantList{0, 1, 2, 3}));
+        auto *hill = item("fileRow:Hill.md");
+        auto *stream = item("fileRow:Stream.md");
+        QVERIFY(hill && stream && hill->isVisible() && stream->isVisible());
+        select(hill);
+        select(stream);
+        QCOMPARE(ws->rowCount(), 4);
+        drag(stream, center(chip));
+        QTRY_COMPARE(members().size(), 6);
+        QCOMPARE(ws->rowCount(), 6);
+        const auto edge = [&](double x, double y) {
+            // The island repeater recreates its delegates after each split.
+            auto *island = item("documentIsland");
+            if (!island) return QPoint();
+            return island->mapToScene({island->width()*x, island->height()*y}).toPoint();
+        };
+        drag(item("fileRow:Hill.md"), edge(0.97, 0.5), "right");
+        QTRY_COMPARE(ws->panes().size(), 2);
+        QCOMPARE(ws->paneTree().toMap()["b"].toInt(), 1);
+        QCOMPARE(ws->activeBackend()->fileUrl().toLocalFile(), paths[4]);
+        QCOMPARE(members().size(), 6);
+        ws->closePane(1);
+        QTest::qWait(250);
+        auto *doc = ws->documentAt(1);
+        drag(item("tab1"), edge(0.03, 0.5), "left");
+        QTRY_COMPARE(ws->panes().size(), 2);
+        QCOMPARE(ws->paneTree().toMap()["a"].toInt(), 1);
+        QCOMPARE(ws->activeBackend(), doc);
+        QCOMPARE(members().size(), 5);
+        ws->closePane(1);
+        QTest::qWait(250);
+        for (bool top : {true, false}) {
+            drag(item("fileRow:Hill.md"), edge(0.5, top ? 0.08 : 0.96), top ? "top" : "bottom");
+            QTRY_COMPARE(ws->panes().size(), 2);
+            QVERIFY(ws->paneTree().toMap()["down"].toBool());
+            QCOMPARE(ws->paneTree().toMap()[top ? "a" : "b"].toInt(), 1);
+            ws->closePane(1);
+            QTest::qWait(250);
+        }
+        ws->ungroupTab(2);
+        window->setProperty("noteListVisible", true);
+        QTest::qWait(300);
+        auto *ridge = item("noteCard:" + paths[1]);
+        auto *valley = item("noteCard:" + paths[2]);
+        QVERIFY(ridge && valley && item("groupChip0"));
+        select(ridge);
+        select(valley);
+        drag(valley, center(item("groupChip0")));
+        QTRY_COMPARE(members().size(), 6);
+        QCOMPARE(ws->rowCount(), 6);
+        for (const auto &path : paths) QVERIFY(QFileInfo::exists(path));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void groupsTabs() {
         const auto organization = QCoreApplication::organizationName();
         const auto restore = qScopeGuard([organization] { QCoreApplication::setOrganizationName(organization); });

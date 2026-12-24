@@ -40,6 +40,8 @@ class Workspace : public QAbstractListModel {
     int activePane() const;
     QVariant paneTree() const { return m_tree.toVariant(); }
     Q_INVOKABLE void splitPane(bool down);
+    Q_INVOKABLE void dropNotes(const QList<int> &rows, const QStringList &paths, int pane,
+                               int groupId, const QString &edge, bool header);
     Q_INVOKABLE void resizeSplit(const QString &branch, double ratio);
     Q_INVOKABLE void focusPane(int pane);
     Q_INVOKABLE void moveTab(int row, int pane);
