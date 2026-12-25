@@ -74,6 +74,21 @@ template<typename T> T findInWindow(QObject *root, const QString &name) {
     return nullptr;
 }
 
+template<typename T> QList<T> findAllInWindow(QObject *root, const QString &name) {
+    QList<T> found;
+    if (!root) return found;
+    if (auto *window = qobject_cast<QQuickWindow *>(root)) return findAllInWindow<T>(window->contentItem(), name);
+    if (root->objectName() == name)
+        if (auto cast = qobject_cast<T>(root)) found << cast;
+    QObjectList children = root->children();
+    if (auto *item = qobject_cast<QQuickItem *>(root))
+        for (auto *child : item->childItems()) if (!children.contains(child)) children << child;
+    for (auto *child : children)
+        for (auto item : findAllInWindow<T>(child, name))
+            if (!found.contains(item)) found << item;
+    return found;
+}
+
 namespace {
 
 QJsonObject readCatalog(const QString &path) {
@@ -483,6 +498,94 @@ private slots:
 
     // Embeds of a section and a YouTube video, #tag clicks, tables (picker
     // and pasted cells), dropped files and the vertical properties.
+    // Pictures show in the live editor wherever they live in the vault, a
+    // link to one never offers to make a note, and #sections embed even when
+    // their heading is numbered.
+    void picturesAndSectionsInTheLiveEditor() {
+        QTemporaryDir dir;
+        QImage photo(640, 320, QImage::Format_RGB32);
+        photo.fill(QColor("#3a7bd5"));
+        QVERIFY(photo.save(dir.filePath("images.jpg")));
+        QDir(dir.path()).mkpath("attachments");
+        QDir(dir.path()).mkpath("Learning");
+        QImage small(200, 100, QImage::Format_RGB32);
+        small.fill(QColor("#d53a3a"));
+        QVERIFY(small.save(dir.filePath("attachments/shot.png")));
+        const auto path = dir.filePath("Learning/Understanding Linux.md");
+        writeFile(path,
+            "---\nStatus: Active\n---\n# Understanding Linux\n\n#learn #linux\n\n"
+            ">Linux is an ecosystem of components that work together\n\n"
+            "![[Understanding Linux#Linux kernel]]\n"
+            "![[images.jpg]]\n\n"
+            "![[shot.png|120]]\n\n"
+            "![A caption](../attachments/shot.png)\n\n"
+            "![[nowhere.png]]\n\n"
+            "!![pinterest](https://www.pinterest.com/search/pins/?q=kaggle&rs=typed)\n\n"
+            "### 3. System services\n\n- systemd\n\n"
+            "### 4. Linux kernel\n\n- Hardware\n- Drivers\n\n"
+            "### 5. Hardware\n\n- GPU\n");
+        const QString shots = qEnvironmentVariable("CORVUS_PROBE_DIR");
+        const auto shot = [&](QQuickWindow *window, const char *name) {
+            if (shots.isEmpty()) return;
+            QTest::qWait(400);
+            window->grabWindow().save(shots + "/" + name + ".png");
+        };
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        auto *pane = notes.pane();
+        editor->setProperty("cursorPosition", editor->property("text").toString().indexOf("### 5"));
+        QList<QQuickItem *> pictures;
+        const auto visibleNamed = [&](const char *name) {
+            QList<QQuickItem *> shown;
+            for (auto *item : findAllInWindow<QQuickItem *>(pane, name))
+                if (item->isVisible() && item->window()) shown << item;
+            return shown;
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT((pictures = visibleNamed("livePicture")).size() == 3,
+                                  qPrintable(QString::number(pictures.size())), 5000);
+        for (auto *picture : pictures)
+            QTRY_COMPARE(picture->property("status").toInt(), 1);   // Image.Ready
+        QList<qreal> widths;
+        for (auto *picture : pictures) widths << picture->width();
+        std::sort(widths.begin(), widths.end());
+        QCOMPARE(widths.value(0), 120.0);          // ![[shot.png|120]]
+        QCOMPARE(widths.value(1), 200.0);          // its own width
+        QVERIFY(widths.value(2) > 300);            // the wide one, fitted to the column
+        QVERIFY(widths.value(2) <= editor->width() + 1);
+        QTRY_COMPARE(visibleNamed("missingPicture").size(), 1);
+        // Section embed of a numbered heading shows that section only.
+        bool section = false;
+        for (auto *card : visibleNamed("liveEmbed")) {
+            const auto note = card->property("note").toMap();
+            if (note.value("text").toString().contains("Drivers")) {
+                section = !note.value("missingAnchor").toBool() && !note.value("text").toString().contains("GPU");
+            }
+        }
+        QVERIFY(section);
+        shot(notes.window, "08-pictures");
+        if (auto *flick = findInWindow<QQuickItem *>(pane, "editorScroll")) {
+            flick->setProperty("contentY", 0);
+            shot(notes.window, "09-pictures-top");
+        }
+        // The reading view finds the same pictures and the same section.
+        MarkdownRenderer renderer;
+        const auto read = renderer.renderNote(notes.library->index(), path, editor->property("text").toString());
+        QCOMPARE(read.value("images").toStringList().size(), 3);
+        const auto html = read.value("html").toString();
+        QVERIFY(html.contains("Drivers"));
+        QVERIFY(html.indexOf("Drivers") < html.indexOf("nowhere.png"));   // inside the embed, above the rest
+        // Clicking a picture link opens it beside the note, never a "create note" question.
+        auto *workspace = workspaceOf(notes);
+        QVariant handled;
+        QMetaObject::invokeMethod(pane, "openWikiLink", Q_RETURN_ARG(QVariant, handled), Q_ARG(QVariant, "images.jpg"));
+        QTRY_COMPARE(workspace->panes().size(), 2);
+        auto *create = findInWindow<QObject *>(notes.window, "createLinkDialog");
+        QVERIFY(!create || !create->property("visible").toBool());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void embedsTagsTablesAndDrops() {
         QTemporaryDir dir;
         writeFile(dir.filePath("Alpha.md"), "# Alpha\n## Section B\nbody of b\n## Section C\nc\n");

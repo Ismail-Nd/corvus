@@ -400,6 +400,7 @@
   "Drop a note here to move it into this folder": "Drop a note here to move it into this folder",
   "Duplicate": "Duplicate",
   "Dusk": "Dusk",
+  "Edit": "Edit",
   "Edit note goal…": "Edit note goal…",
   "Edit this property in Source mode": "Edit this property in Source mode",
   "Editor": "Editor",
@@ -811,6 +812,8 @@
   "PDFs and images (*.pdf *.png *.jpg *.jpeg *.webp *.gif *.svg)": "PDFs and images (*.pdf *.png *.jpg *.jpeg *.webp *.gif *.svg)",
   "Pen": "Pen",
   "Picture": "Picture",
+  "Picture %1": "Picture %1",
+  "Picture not found: %1": "Picture not found: %1",
   "Picture…": "Picture…",
   "Pin a note to keep it here.": "Pin a note to keep it here.",
   "Pin tab": "Pin tab",
@@ -1110,5 +1113,6 @@
   "Zoom out": "Zoom out",
   "Zoom to selection": "Zoom to selection",
   "“%1” goes to the desktop's trash, where you can restore it.": "“%1” goes to the desktop's trash, where you can restore it.",
+  "“%1” isn't in this vault": "“%1” isn't in this vault",
   "− Stop": "− Stop"
 }

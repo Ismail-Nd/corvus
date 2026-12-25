@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import Corvus.Editor 1.0
 
 // Both editors keep a single selectable document. The reader reserves named
@@ -81,8 +82,9 @@ Item {
             property bool folded: false
             readonly property bool board: modelData.board === true
             readonly property string video: modelData.video || ""
-            // A board or a video draws its own card; a note shows its text.
-            readonly property bool special: board || video !== ""
+            readonly property string picture: modelData.picture || ""
+            // A board, a video or a picture draws its own card; a note shows its text.
+            readonly property bool special: board || video !== "" || picture !== ""
             readonly property var note: {
                 if (special) return {}
                 embeds.revision
@@ -104,10 +106,10 @@ Item {
                 : !folded && !embeds.pane.searchOpen && (embeds.editor.selectionEnd < modelData.start
                   || embeds.editor.selectionStart > modelData.end)
             width: embeds.width
-            height: board ? drawing.height : video !== "" ? player.height : windowed.y + windowed.height + pad + (clipped ? embeds.ui.pillHeight : 0)
-            color: Qt.tint(embeds.ui.islandFill, embeds.ui.fill(.045))
+            height: board ? drawing.height : video !== "" ? player.height : picture !== "" ? photo.height : windowed.y + windowed.height + pad + (clipped ? embeds.ui.pillHeight : 0)
+            color: picture !== "" ? "transparent" : Qt.tint(embeds.ui.islandFill, embeds.ui.fill(.045))
             radius: embeds.ui.islandRadius
-            border.color: embeds.ui.islandBorder
+            border.color: picture !== "" ? "transparent" : embeds.ui.islandBorder
             onHeightChanged: Qt.callLater(embeds.arrange)
             onVisibleChanged: Qt.callLater(embeds.arrange)
 
@@ -213,6 +215,127 @@ Item {
                                 cursorShape: Qt.IBeamCursor
                                 onClicked: embeds.pane.jumpTo(card.modelData.start + 1)
                             }
+                        }
+                    }
+                }
+            }
+            // A picture: as wide as it is (or as asked, ![[x.png|300]]), never
+            // wider than the column. Click to see it beside the note.
+            Loader {
+                id: photo
+                objectName: "livePictureLoader"
+                active: card.picture !== ""
+                width: parent.width
+                height: active && item ? item.implicitHeight : 0
+                sourceComponent: Item {
+                    id: frame
+                    readonly property var file: {
+                        embeds.revision
+                        return renderer.resolveFile(embeds.pane.library, embeds.pane.backend.fileUrl, card.picture,
+                                                    embeds.pane.attachmentsFolder)
+                    }
+                    readonly property bool found: !!file.url && (file.picture || file.remote)
+                    readonly property real natural: file.width > 0 ? file.width : (shown.implicitWidth || width)
+                    readonly property real wide: Math.min(width, card.modelData.size > 0 ? card.modelData.size : natural)
+                    readonly property real tall: shown.implicitWidth > 0
+                        ? Math.min(embeds.ui.s(560), wide * shown.implicitHeight / shown.implicitWidth)
+                        : file.width > 0 ? Math.min(embeds.ui.s(560), wide * file.height / file.width) : embeds.ui.s(120)
+                    implicitHeight: found ? tall + (alt.visible ? alt.height + embeds.ui.gap6 : 0) : missing.height
+                    Image {
+                        id: shown
+                        objectName: "livePicture"
+                        visible: frame.found
+                        width: Math.round(frame.wide)
+                        height: Math.round(frame.tall)
+                        source: frame.found ? frame.file.url : ""
+                        sourceSize.width: Math.round(Math.min(frame.natural, embeds.width) * Screen.devicePixelRatio)
+                        fillMode: Image.PreserveAspectFit
+                        horizontalAlignment: Image.AlignLeft
+                        asynchronous: true
+                        smooth: true
+                        mipmap: true
+                    }
+                    Text {
+                        id: alt
+                        y: shown.height + embeds.ui.gap6
+                        visible: frame.found && (card.modelData.alt || "") !== ""
+                        width: parent.width
+                        text: card.modelData.alt || ""
+                        color: embeds.ui.muted
+                        font.family: embeds.ui.uiFont
+                        font.pixelSize: embeds.ui.small
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                    }
+                    Rectangle {
+                        id: missing
+                        objectName: "missingPicture"
+                        visible: !frame.found
+                        width: Math.min(parent.width, missingText.implicitWidth + embeds.ui.gap16 * 2 + embeds.ui.s(22))
+                        height: embeds.ui.s(40)
+                        radius: embeds.ui.islandRadius
+                        color: Qt.tint(embeds.ui.islandFill, embeds.ui.fill(.045))
+                        border.color: embeds.ui.islandBorder
+                        Image {
+                            x: embeds.ui.gap12
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: embeds.ui.s(16); height: width
+                            source: "qrc:/icons/image.svg"
+                            sourceSize: Qt.size(32, 32)
+                            opacity: .6
+                        }
+                        Text {
+                            id: missingText
+                            x: embeds.ui.gap12 + embeds.ui.s(22)
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Picture not found: %1").arg(card.picture)
+                            color: embeds.ui.muted
+                            font.family: embeds.ui.uiFont
+                            font.pixelSize: embeds.ui.small
+                            textFormat: Text.PlainText
+                        }
+                    }
+                    MouseArea {
+                        id: look
+                        objectName: "openPicture"
+                        width: frame.found ? shown.width : missing.width
+                        height: frame.found ? shown.height : missing.height
+                        hoverEnabled: true
+                        cursorShape: frame.found && !frame.file.remote ? Qt.PointingHandCursor : Qt.IBeamCursor
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Picture %1").arg(card.picture)
+                        onClicked: {
+                            if (frame.found && !frame.file.remote) embeds.host.workspace.openReference(frame.file.url)
+                            else if (frame.found) Qt.openUrlExternally(frame.file.url)
+                            else if (!embeds.reading) embeds.pane.jumpTo(card.modelData.start + 1)
+                        }
+                    }
+                    // Hovering offers the Markdown, to resize or change it.
+                    Rectangle {
+                        objectName: "editPicture"
+                        visible: frame.found && !embeds.reading && (look.containsMouse || editArea.containsMouse)
+                        anchors.top: shown.top
+                        anchors.right: shown.right
+                        anchors.margins: embeds.ui.gap8
+                        width: editText.implicitWidth + embeds.ui.gap16
+                        height: embeds.ui.pillHeight
+                        radius: height / 2
+                        color: embeds.ui.floating
+                        border.color: embeds.ui.outline
+                        Text {
+                            id: editText
+                            anchors.centerIn: parent
+                            text: qsTr("Edit")
+                            color: embeds.ui.text
+                            font.family: embeds.ui.uiFont
+                            font.pixelSize: embeds.ui.small
+                        }
+                        MouseArea {
+                            id: editArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: embeds.pane.jumpTo(card.modelData.end)
                         }
                     }
                 }

@@ -636,6 +636,20 @@ NoteIndex::Rows NoteIndex::blocks(const QString &path) const {
     return rows;
 }
 
+int NoteIndex::findHeading(const QList<MarkdownMetadata::Heading> &headings, const QString &anchor) {
+    const QString wanted = anchor.trimmed();
+    if (wanted.isEmpty()) return -1;
+    for (int i = 0; i < headings.size(); ++i)
+        if (!headings[i].title.trimmed().compare(wanted, Qt::CaseInsensitive)) return i;
+    static const QRegularExpression numbering(QStringLiteral("^\\s*(?:\\d+(?:\\.\\d+)*[.)]?|[IVXivx]+[.)])\\s+"));
+    for (int i = 0; i < headings.size(); ++i) {
+        QString title = headings[i].title.trimmed();
+        title.remove(numbering);
+        if (!title.compare(wanted, Qt::CaseInsensitive)) return i;
+    }
+    return -1;
+}
+
 QVariantMap NoteIndex::resolveAnchor(QString target, const QString &from) const {
     if (target.startsWith("[[") && target.endsWith("]]"))
         target = target.mid(2, target.size() - 4);
@@ -655,9 +669,9 @@ QVariantMap NoteIndex::resolveAnchor(QString target, const QString &from) const 
             if (block.id == anchor.section('^', -1))
                 return result(block.position, block.line);
     } else if (!anchor.isEmpty()) {
-        for (const auto &heading : note.metadata.headings)
-            if (heading.title.compare(anchor.section('#', -1).trimmed(), Qt::CaseInsensitive) == 0)
-                return result(heading.position, heading.line);
+        const int found = findHeading(note.metadata.headings, anchor.section('#', -1));
+        if (found >= 0)
+            return result(note.metadata.headings[found].position, note.metadata.headings[found].line);
     }
     return result(0, 0);
 }

@@ -1110,5 +1110,9 @@
   "Zoom out": "Zoom ud",
   "Zoom to selection": "Zoom til markeringen",
   "“%1” goes to the desktop's trash, where you can restore it.": "“%1” lægges i skrivebordets papirkurv, hvor du kan gendanne den.",
-  "− Stop": "− Stop"
+  "− Stop": "− Stop",
+  "Edit": "Redigér",
+  "Picture %1": "Billede %1",
+  "Picture not found: %1": "Billedet blev ikke fundet: %1",
+  "“%1” isn't in this vault": "“%1” findes ikke i denne notemappe"
 }

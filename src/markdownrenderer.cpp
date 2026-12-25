@@ -6,6 +6,7 @@
 #include <QTextTable>
 #include <QClipboard>
 #include <QDir>
+#include <QDirIterator>
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QMimeData>
@@ -127,10 +128,8 @@ struct Reader {
         const QString root = index.root.isEmpty() ? dir : index.root;
         const QString folder = options.value("attachments", "attachments").toString();
         if (!path.isEmpty() || !index.root.isEmpty()) {
-            for (const auto &baseDir : {dir, root, QDir(root).filePath(folder)}) {
-                const QFileInfo info(QDir(baseDir), local);
-                const auto canonical = info.canonicalFilePath();
-                if (!NoteIndex::inside(root, canonical) || !info.isFile()) continue;
+            const auto found = MarkdownRenderer::findAttachment(root, dir, folder, local);
+            for (const auto &canonical : found.isEmpty() ? QStringList() : QStringList{found}) {
                 QImageReader reader(canonical);
                 const auto size = reader.size();
                 if (!size.isValid() || !reader.canRead()) continue;
@@ -166,7 +165,8 @@ struct Reader {
             : index.resolveAnchor(index.linkTextFor(resolved) + fragment, path).value("position").toInt();
         const auto header = link({{"path", resolved}, {"url", QUrl::fromLocalFile(resolved)},
                                   {"position", position}, {"section", !fragment.isEmpty()}}, label);
-        if (!embed || depth >= 3 || ancestors.contains(resolved) || embeds >= 32)
+        // A section of the page itself may be shown; the page whole may not.
+        if (!embed || depth >= 3 || (ancestors.contains(resolved) && fragment.isEmpty()) || embeds >= 32)
             return header;
 
         ++embeds;
@@ -480,6 +480,61 @@ QString MarkdownRenderer::dropImage(const QString &root, const QString &folder, 
 
 QString MarkdownRenderer::dropData(const QString &root, const QString &folder, const QByteArray &data) {
     return saveImage(root, folder, QImage::fromData(data));
+}
+
+QString MarkdownRenderer::findAttachment(const QString &root, const QString &noteDir,
+                                         const QString &folder, const QString &name) {
+    if (name.trimmed().isEmpty() || root.isEmpty()) return {};
+    const QString file = QUrl::fromPercentEncoding(name.trimmed().toUtf8());
+    for (const auto &base : {noteDir, root, QDir(root).filePath(folder)}) {
+        if (base.isEmpty()) continue;
+        const QFileInfo info(QDir(base), file);
+        const auto canonical = info.canonicalFilePath();
+        if (info.isFile() && NoteIndex::inside(root, canonical)) return canonical;
+    }
+    // By its name anywhere in the vault, the nearest folder first. A short
+    // cache keeps a page full of pictures from walking the vault each time.
+    if (file.contains('/')) return {};
+    static QHash<QString, QString> cache;
+    const QString key = root + '\n' + file;
+    const auto hit = cache.constFind(key);
+    if (hit != cache.cend() && (hit->isEmpty() || QFileInfo(*hit).isFile())) {
+        if (!hit->isEmpty()) return *hit;
+    }
+    QString best;
+    int scanned = 0;
+    QDirIterator it(root, {file}, QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    while (it.hasNext() && ++scanned < 50000) {
+        const auto candidate = QFileInfo(it.next());
+        if (candidate.absoluteFilePath().mid(root.size()).contains("/.")) continue;   // .git, .trash, .corvus
+        if (candidate.fileName().compare(file, Qt::CaseInsensitive)) continue;
+        const auto canonical = candidate.canonicalFilePath();
+        if (!NoteIndex::inside(root, canonical)) continue;
+        if (best.isEmpty() || canonical.count('/') < best.count('/')) best = canonical;
+    }
+    cache.insert(key, best);
+    return best;
+}
+
+QVariantMap MarkdownRenderer::resolveFile(QObject *library, const QUrl &note, const QString &target,
+                                          const QString &folder) const {
+    auto *notes = qobject_cast<NotesLibrary *>(library);
+    const QString notePath = note.isLocalFile() ? note.toLocalFile() : QString();
+    const QString root = notes && !notes->rootPath().isEmpty() ? notes->rootPath() : QFileInfo(notePath).absolutePath();
+    QString name = target.section('|', 0, 0).trimmed();
+    if (name.startsWith('<') && name.endsWith('>')) name = name.mid(1, name.size() - 2);
+    if (name.isEmpty()) return {};
+    const QUrl address(name);
+    if (address.scheme() == "http" || address.scheme() == "https")
+        return {{"url", address}, {"path", QString()}, {"picture", true}, {"remote", true}, {"width", 0}, {"height", 0}};
+    const auto path = findAttachment(root, notePath.isEmpty() ? QString() : QFileInfo(notePath).absolutePath(),
+                                     folder.isEmpty() ? QStringLiteral("attachments") : folder, name);
+    if (path.isEmpty()) return {};
+    QImageReader reader(path);
+    const auto size = reader.size();
+    const bool picture = size.isValid() && reader.canRead();
+    return {{"url", QUrl::fromLocalFile(path)}, {"path", path}, {"picture", picture},
+            {"width", picture ? size.width() : 0}, {"height", picture ? size.height() : 0}};
 }
 
 bool MarkdownRenderer::attachmentsDir(const QString &root, const QString &folder, QDir &dir) const {

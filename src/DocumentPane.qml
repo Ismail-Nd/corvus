@@ -1167,10 +1167,19 @@ Item {
             }
         }
         const path = library.resolveWikiLink(target);
-        if (path !== "") library.openNote(path);
-        else createLinkDialog.ask(target);
+        if (path !== "") { library.openNote(path); return true; }
+        // A file that isn't a note (a picture, a document) opens beside the
+        // note; a missing one is reported rather than made into a note.
+        if (/\.[A-Za-z0-9]{1,5}$/.test(target) && !/\.md$/i.test(target)) {
+            const file = linkFiles.resolveFile(library, backend.fileUrl, target, attachmentsFolder);
+            if (file.url && !file.remote) workspace.openReference(file.url);
+            else if (hostWindow) hostWindow.showToast(qsTr("“%1” isn't in this vault").arg(target));
+            return true;
+        }
+        createLinkDialog.ask(target);
         return true;
     }
+    MarkdownRenderer { id: linkFiles }
 
     // What Ctrl+Enter does where the caret is: follow a link, or tick a task.
     function activateAtCaret() {

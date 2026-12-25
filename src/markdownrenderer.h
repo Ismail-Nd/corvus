@@ -26,6 +26,14 @@ public:
     // already in the vault is embedded or linked where it is.
     Q_INVOKABLE QString importFile(const QString &root, const QString &folder, const QUrl &url);
     Q_INVOKABLE QString dropData(const QString &root, const QString &folder, const QByteArray &data);
+    // Where an attachment named in a note lives: beside the note, at the top
+    // of the vault, in the attachments folder, or anywhere in the vault by
+    // its file name, as Obsidian finds it. Empty when it is not in the vault.
+    static QString findAttachment(const QString &root, const QString &noteDir,
+                                  const QString &folder, const QString &name);
+    // {path, url, picture, width, height} for a file a note links to, or {}.
+    Q_INVOKABLE QVariantMap resolveFile(QObject *library, const QUrl &note, const QString &target,
+                                        const QString &folder = QStringLiteral("attachments")) const;
     QVariantMap renderNote(const NoteIndex &index, const QString &path, const QString &source,
                            const QVariantMap &options = {}) const;
 signals:

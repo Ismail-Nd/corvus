@@ -63,6 +63,10 @@ struct NoteIndex {
     QVariantMap graph() const;
     bool linksTo(const IndexedNote &source, const QString &target) const;
     static bool isPdf(const QString &target);
+    // The heading a #anchor names: its exact title first (case aside), then
+    // one whose title only adds numbering, as "4. Linux kernel" for
+    // #Linux kernel. -1 when none does.
+    static int findHeading(const QList<MarkdownMetadata::Heading> &headings, const QString &anchor);
     static QVariantMap pdfLink(const QString &target, const QString &source, const QString &root, bool wiki);
     static bool inside(const QString &root, const QString &path);
 

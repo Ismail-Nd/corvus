@@ -17,7 +17,10 @@ QVariantMap EmbedLayout::scan(const QString &source, bool reading) const {
         static const QRegularExpression picture("\\.(png|jpe?g|webp|gif|bmp|svg|avif)$", QRegularExpression::CaseInsensitiveOption);
         for (const auto &link : meta.links) {
             const bool board = BoardItem::isBoard(link.target);
-            if (!link.embed || (!board && link.target.contains(picture))) continue;
+            const bool image = !board && link.target.contains(picture);
+            // Pictures show in the reading view's own text; the live editor
+            // draws them as cards.
+            if (!link.embed || (image && reading)) continue;
             const int start = link.start ? source.lastIndexOf('\n', link.start - 1) + 1 : 0;
             const int stop = link.start + link.length;
             int end = source.indexOf('\n', stop);
@@ -27,10 +30,38 @@ QVariantMap EmbedLayout::scan(const QString &source, bool reading) const {
             if (!source.mid(start, link.start - start).trimmed().isEmpty()
                     || !source.mid(stop, end - stop).trimmed().isEmpty()) continue;
             const QString marker = u'\ue110' + QString::number(cards.size(), 36) + u'\ue111';
-            cards << QVariantMap{{"start", start}, {"end", end}, {"target", link.target},
-                                 {"anchor", link.anchor}, {"marker", marker}, {"board", board}};
+            QVariantMap card{{"start", start}, {"end", end}, {"target", link.target},
+                             {"anchor", link.anchor}, {"marker", marker}, {"board", board}};
+            if (image) {
+                card["picture"] = link.target;
+                card["size"] = link.display.trimmed().toInt();   // ![[x.png|300]]
+            }
+            cards << card;
             // Keep all following source offsets intact (tasks, folds, jumps).
             if (reading) masked.replace(link.start, link.length, marker.leftJustified(link.length));
+        }
+    }
+    // A line that is only ![alt](picture) shows the picture in the live editor.
+    if (!reading && source.contains(QLatin1String("]("))) {
+        static const QRegularExpression markdownPicture(QStringLiteral(
+            R"re(^[ \t]*!\[([^\]\n]*)\]\(\s*(<[^>\n]+>|[^\s)]+)(?:\s+"[^"\n]*")?\s*\)[ \t]*$)re"),
+            QRegularExpression::MultilineOption);
+        static const QRegularExpression pictureFile("\\.(png|jpe?g|webp|gif|bmp|svg|avif)(\\?.*)?$", QRegularExpression::CaseInsensitiveOption);
+        const auto meta = MarkdownMetadata::parse(source);
+        for (auto it = markdownPicture.globalMatch(source); it.hasNext();) {
+            const auto match = it.next();
+            QString file = match.captured(2);
+            if (file.startsWith('<')) file = file.mid(1, file.size() - 2);
+            if (!file.contains(pictureFile)) continue;
+            const int start = int(match.capturedStart()), end = int(match.capturedEnd());
+            if (std::any_of(meta.code.begin(), meta.code.end(), [&](const auto &span) {
+                    return start >= span.start && start < span.start + span.length; }))
+                continue;
+            const QString marker = u'\ue110' + QString::number(cards.size(), 36) + u'\ue111';
+            const QString alt = match.captured(1);
+            cards << QVariantMap{{"start", start}, {"end", end}, {"target", file}, {"anchor", QString()},
+                                 {"marker", marker}, {"board", false}, {"picture", file},
+                                 {"size", alt.trimmed().toInt()}, {"alt", alt.trimmed().toInt() > 0 ? QString() : alt}};
         }
     }
     // A line that is only a YouTube link, bare or as ![](…), shows the video.
@@ -100,17 +131,17 @@ QVariantMap EmbedLayout::content(QObject *library, const QUrl &origin, const QSt
                 break;
             }
         } else {
-            int level = 0;
-            for (const auto &h : meta.headings) {
-                if (!found && !h.title.compare(anchor.section('#', -1), Qt::CaseInsensitive)) {
-                    result["position"] = h.position;
-                    level = h.level;
-                    excerpt = source.mid(h.position);
-                    found = true;
-                } else if (found && h.level <= level) {
-                    excerpt.truncate(h.position - result["position"].toInt());
-                    break;
-                }
+            const int at = NoteIndex::findHeading(meta.headings, anchor.section('#', -1));
+            if (at >= 0) {
+                const auto &heading = meta.headings[at];
+                result["position"] = heading.position;
+                excerpt = source.mid(heading.position);
+                found = true;
+                for (int i = at + 1; i < meta.headings.size(); ++i)
+                    if (meta.headings[i].level <= heading.level) {
+                        excerpt.truncate(meta.headings[i].position - heading.position);
+                        break;
+                    }
             }
         }
         if (!found) result["missingAnchor"] = true;
@@ -191,7 +222,7 @@ bool EmbedLayout::space(QObject *document, const QVariantList &cards) {
     for (const auto &card : cards) {
         const auto item = card.toMap();
         auto block = doc->findBlock(item["start"].toInt());
-        if (!block.isValid() || (!block.text().trimmed().startsWith("![[") && item["video"].toString().isEmpty())) continue;
+        if (!block.isValid() || (!block.text().trimmed().startsWith("![") && item["video"].toString().isEmpty())) continue;
         spaced.removeAll(block);
         setHeight(block, item["height"].toInt());
     }

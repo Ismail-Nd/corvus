@@ -1,4 +1,5 @@
 #include "noteslibrary.h"
+#include "markdownrenderer.h"
 #include "markdownmetadata.h"
 #include "boarditem.h"
 #include "homestats.h"
@@ -179,7 +180,15 @@ void NotesLibrary::shareWikiResolver() {
             const QString base = NoteIndex::inside(library->rootPath(), from) ? from : QString();
             if (NoteIndex::isPdf(target))
                 return true;
-            return !library->m_index.resolve(target, base).isEmpty();
+            if (!library->m_index.resolve(target, base).isEmpty())
+                return true;
+            // Pictures and other attachments are files, not notes.
+            static const QRegularExpression attachment(QStringLiteral("\\.(?!md$)[A-Za-z0-9]{1,5}$"),
+                                                       QRegularExpression::CaseInsensitiveOption);
+            if (!target.contains(attachment)) return false;
+            return !MarkdownRenderer::findAttachment(library->rootPath(),
+                base.isEmpty() ? QString() : QFileInfo(base).absolutePath(),
+                QStringLiteral("attachments"), target.section('#', 0, 0)).isEmpty();
         });
     }
 }
