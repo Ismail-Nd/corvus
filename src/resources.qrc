@@ -25,7 +25,7 @@
         <file>themes/glacier.json</file>
         <file>themes/graphite.json</file>
         <file>themes/bloom.json</file>
-        <file>themes/bloom.png</file>
+        <file>BloomDots.qml</file>
         <file alias="SidebarRow.qml">SidebarRow.qml</file>
         <file alias="SectionHeading.qml">SectionHeading.qml</file>
         <file alias="SidebarTabs.qml">SidebarTabs.qml</file>

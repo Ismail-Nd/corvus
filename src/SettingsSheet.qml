@@ -855,6 +855,19 @@ Popup {
                 }
                 SettingsRow {
                     ui: sheet.ui
+                    visible: sheet.ui.bloom
+                    label: qsTr("Square texture")
+                    SettingsSegmented {
+                        ui: sheet.ui
+                        objectName: "bloomStrength"
+                        options: [{value: 0, label: qsTr("Subtle")}, {value: 1, label: qsTr("Medium")},
+                                  {value: 2, label: qsTr("Bold")}]
+                        value: look.prefs.texture
+                        onPicked: function(v) { look.prefs.set("texture", v); }
+                    }
+                }
+                SettingsRow {
+                    ui: sheet.ui
                     label: qsTr("Accent")
                     description: qsTr("Links, selection and controls.")
                     Row {

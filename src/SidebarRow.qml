@@ -96,6 +96,15 @@ Item {
              : mouse.containsMouse && !row.renaming ? ui.hover : "transparent"
         border.width: row.marked || row.dropTarget ? 2 : row.keySelected ? 1 : 0
         border.color: row.marked || row.dropTarget ? ui.accent : ui.selectionOutline
+        BloomDots {
+            ui: row.ui
+            show: row.current && !row.renaming
+            anchors.right: parent.right
+            anchors.rightMargin: ui.gap6
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, Math.min(parent.width * .4, rowTitle.width - rowTitle.implicitWidth))
+            height: parent.height - ui.gap6
+        }
         // "You are here" carries a 2 px accent edge at the row's leading side.
         Rectangle {
             visible: row.current
@@ -139,6 +148,7 @@ Item {
             opacity: row.current || row.holdsCurrent ? 1 : 0.75
         }
         Label {
+            id: rowTitle
             visible: !row.renaming
             horizontalAlignment: Text.AlignLeft
             Layout.fillWidth: true

@@ -367,9 +367,18 @@ private slots:
         prefs->set("preset", "bloom");
         prefs->set("mode", "dark");
         QCOMPARE(prefs->colors().value("background").toString(), "#000000");
-        auto *art = findInWindow<QQuickItem *>(notes.window, "bloomFlower");
+        auto *art = findInWindow<QQuickItem *>(notes.window, "bloomHero");
         QVERIFY(art && art->isVisible());
-        QTRY_COMPARE(art->property("status").toInt(), 1); // Image.Ready
+        QTRY_VERIFY(art->property("active").toBool());
+        auto *pill = findInWindow<QQuickItem *>(notes.window, "bloomAction");
+        QVERIFY(pill && pill->property("active").toBool());
+        const auto seed = art->property("seed");
+        QVERIFY(seed.isValid() && seed != pill->property("seed"));
+        QCOMPARE(prefs->texture(), 1);
+        prefs->set("texture", 2);
+        QCOMPARE(art->property("strength").toInt(), 2);
+        QCOMPARE(art->property("seed"), seed);
+        prefs->set("texture", 1);
         if (!qEnvironmentVariableIsEmpty("CORVUS_BLOOM_SHOT")) {
             QTest::qWait(300);
             QVERIFY(notes.window->grabWindow().save(qEnvironmentVariable("CORVUS_BLOOM_SHOT")));
@@ -378,7 +387,7 @@ private slots:
         QVERIFY(art->isVisible());
         prefs->set("preset", "system");
         QVERIFY(!art->isVisible());
-        QVERIFY(art->property("source").toUrl().isEmpty());
+        QVERIFY(!art->property("active").toBool());
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 

@@ -222,6 +222,15 @@ Rectangle {
                             // The open note wears the accent, in the pane the
                             // keyboard is in; another pane's open one is grey.
                             objectName: "tabPill"
+                            BloomDots {
+                                ui: strip.ui
+                                show: tab.active && !tab.folded
+                                anchors.right: parent.right
+                                anchors.rightMargin: ui.s(23)
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, Math.min(parent.width * .42, tabLabelText.width - tabLabelText.implicitWidth))
+                                height: parent.height - ui.gap8
+                            }
                             color: tab.marked ? strip.ui.selection : tab.active ? (strip.here ? strip.ui.withAlpha(strip.ui.accent, strip.ui.dark ? 0.28 : 0.18) : strip.ui.selected)
                                  : tab.hovered ? strip.ui.hover : "transparent"
                             border.width: tab.marked || tab.activeFocus ? 2 : tab.active ? 1 : 0
@@ -339,6 +348,7 @@ Rectangle {
                                 Layout.preferredHeight: strip.ui.iconSize
                             }
                             Label {
+                                id: tabLabelText
                                 visible: !tab.folded || !tab.pinned
                                 font.weight: tab.active ? Font.DemiBold : Font.Normal
                                 horizontalAlignment: Text.AlignLeft

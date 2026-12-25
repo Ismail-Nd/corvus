@@ -130,25 +130,22 @@ FocusScope {
                 objectName: "homeHero"
                 readonly property bool bloom: ui.bloom
                 readonly property bool stacked: bloom && width < ui.s(660)
-                readonly property real stackedHeight: Math.min(width * .78, ui.s(240))
+                readonly property real stackedHeight: Math.min(width * .35, ui.s(148))
                 ui: pageRoot.ui
                 width: board.width
                 visible: !pageRoot.loading && (pageRoot.welcome || pageRoot.shown(0))
                 height: Math.max(intro.implicitHeight + 2*intro.y + (stacked ? stackedHeight : 0),
-                                 bloom ? ui.s(pageRoot.welcome ? 342 : 270) : 0)
-                Image {
-                    id: flower
-                    objectName: "bloomFlower"
-                    visible: hero.bloom
-                    source: visible ? "qrc:/themes/bloom.png" : ""
-                    asynchronous: true
-                    mipmap: true
+                                 bloom ? ui.s(pageRoot.welcome ? 238 : 205) : 0)
+                BloomDots {
+                    id: wave
+                    objectName: "bloomHero"
+                    ui: pageRoot.ui
+                    kind: "wave"
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    width: hero.stacked ? parent.width : parent.width * .48
-                    height: hero.stacked ? hero.stackedHeight : parent.height - hero.ui.gap8
-                    fillMode: Image.PreserveAspectFit
-                    verticalAlignment: Image.AlignBottom
+                    anchors.margins: ui.gap12
+                    width: hero.stacked ? parent.width - 2*ui.gap12 : parent.width * .46
+                    height: hero.stacked ? hero.stackedHeight : parent.height - 2*ui.gap12
                 }
                 Image {
                     anchors.fill: parent
@@ -174,7 +171,7 @@ FocusScope {
                     id: intro
                     x: hero.bloom && !hero.stacked ? pageRoot.ui.s(36) : pageRoot.ui.gap24
                     y: x
-                    width: hero.bloom && !hero.stacked ? parent.width - flower.width - x : parent.width - 2*x
+                    width: hero.bloom && !hero.stacked ? parent.width - wave.width - pageRoot.ui.gap12 - x : parent.width - 2*x
                     spacing: pageRoot.ui.gap6
                     Detail {
                         text: Qt.formatDate(pageRoot.now, "dddd, d MMMM yyyy")

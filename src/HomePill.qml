@@ -16,10 +16,19 @@ AbstractButton {
         radius: height / 2
         color: pill.bloomPrimary ? pill.ui.fill(pill.hovered ? .22 : .14) : pill.primary ? pill.ui.accent : pill.hovered ? pill.ui.hoverStrong : pill.ui.chip
         border.color: pill.visualFocus ? pill.ui.accent : pill.ui.islandBorder
+        BloomDots {
+            objectName: "bloomAction"
+            ui: pill.ui
+            show: pill.primary
+            anchors.right: parent.right
+            anchors.rightMargin: pill.rightPadding + ui.iconSize + ui.gap4
+            anchors.verticalCenter: parent.verticalCenter
+            width: ui.s(21); height: parent.height - ui.gap8
+        }
         opacity: pill.down ? .7 : 1
     }
     contentItem: RowLayout {
-        spacing: pill.ui.gap6
+        spacing: pill.bloomPrimary ? pill.ui.s(28) : pill.ui.gap6
         OutlineIcon {
             visible: !!pill.symbol && !pill.bloomPrimary
             name: pill.symbol; color: label.color

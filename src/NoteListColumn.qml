@@ -119,6 +119,15 @@ Island {
             }
             background: Rectangle {
                 radius: column.ui.gap8
+                BloomDots {
+                    ui: column.ui
+                    show: card.current
+                    anchors.right: parent.right
+                    anchors.rightMargin: ui.gap8
+                    y: ui.gap6
+                    width: Math.max(0, Math.min(parent.width * .38, cardTitle.width - cardTitle.implicitWidth))
+                    height: ui.s(18)
+                }
                 color: card.marked ? column.ui.selection : card.down ? column.ui.pressed : card.current ? column.ui.selected
                      : card.hovered || card.visualFocus ? column.ui.hover : column.ui.stripe
                 border.color: card.marked ? column.ui.accent : card.visualFocus ? column.ui.selectionOutline : "transparent"
@@ -142,6 +151,7 @@ Island {
                     }
                     Label {
                         Layout.fillWidth: true
+                        id: cardTitle
                         text: card.title
                         textFormat: Text.PlainText
                         font.family: column.ui.uiFont

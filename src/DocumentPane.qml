@@ -1483,7 +1483,13 @@ Item {
                     Component {
                         id: ruleBar
                         Item {
-                            Rectangle { width: parent.width; height: 1; color: win.ui.outline; anchors.verticalCenter: parent.verticalCenter }
+                            Rectangle { visible: !win.ui.bloom; width: parent.width; height: 1; color: win.ui.outline; anchors.verticalCenter: parent.verticalCenter }
+                            BloomDots {
+                                ui: win.ui
+                                kind: "rule"
+                                width: parent.width; height: ui.s(14)
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
                         }
                     }
                     Component {
@@ -1543,6 +1549,15 @@ Item {
                 visible: win.bodyStart > 0
                 color: win.pageColor
                 MouseArea { anchors.fill: parent }
+            }
+            BloomDots {
+                objectName: "noteTexture"
+                ui: win.ui
+                kind: "wave"
+                show: win.viewMode !== "source" && !liveCover.height
+                width: Math.min(editorFlick.width * .52, ui.s(450))
+                height: Math.max(0, chips.y - ui.gap4)
+                x: editorFlick.width - width
             }
             NoteCover {
                 id: liveCover

@@ -21,6 +21,7 @@ class ThemeStore : public QObject {
     Q_PROPERTY(int iconSize READ iconSize NOTIFY changed)
     Q_PROPERTY(bool contrast READ contrast NOTIFY changed)
     Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY changed)
+    Q_PROPERTY(int texture READ texture NOTIFY changed)
     Q_PROPERTY(bool grain READ grain NOTIFY changed)
     Q_PROPERTY(int hue READ hue NOTIFY changed)
     Q_PROPERTY(int saturation READ saturation NOTIFY changed)
@@ -43,6 +44,7 @@ public:
     int iconSize() const { return m_values.value("iconSize", 100).toInt(); }
     bool contrast() const { return m_values.value("contrast").toBool(); }
     bool reduceMotion() const { return m_values.value("reduceMotion").toBool(); }
+    int texture() const { return m_values.value("texture", 1).toInt(); }
     bool grain() const { return m_values.value("grain").toBool(); }
     int swatch() const { return m_values.value("swatch").toInt(); }
     int hue() const;

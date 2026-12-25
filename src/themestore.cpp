@@ -74,6 +74,7 @@ QVariant ThemeStore::normalized(const QString &key, const QVariant &value) const
     bool ok;
     const int n = value.toInt(&ok);
     if (!ok) return {};
+    if (key == "texture") return qBound(0, n, 2);
     if (key == "swatch") return qBound(0, n, 6);
     if (key == "interfaceSize") return qBound(85, n, 140);
     if (key == "iconSize") return qBound(100, n, 140);
