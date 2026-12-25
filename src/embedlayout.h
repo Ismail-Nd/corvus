@@ -15,6 +15,8 @@ public:
                                     const QString &anchor, const QVariant &buffer) const;
     Q_INVOKABLE bool space(QObject *document, const QVariantList &cards);
     Q_INVOKABLE qreal top(QObject *document, int position) const;
+    // Whether the line at `position` sits inside a folded heading.
+    Q_INVOKABLE bool hidden(QObject *document, int position) const;
 
 signals:
     void reflow();

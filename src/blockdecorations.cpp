@@ -56,6 +56,17 @@ void BlockDecorations::attach(QQuickTextDocument *quick) {
         if (!m_applyingSpacing && removed != added)
             scheduleSpacing();
     });
+    m_folds.clear();
+    connect(m_doc, &QTextDocument::contentsChange, this, [this](int, int removed, int added) {
+        // An edit can delete a folded heading or demote it: check after it.
+        if (m_applyingFolds || m_folds.isEmpty() || m_foldQueued || (removed == added && removed == 0)) return;
+        m_foldQueued = true;
+        QMetaObject::invokeMethod(this, [this] {
+            m_foldQueued = false;
+            pruneFolds();
+            applyFolds();
+        }, Qt::QueuedConnection);
+    });
     connect(m_doc, &QTextDocument::undoCommandAdded, this, [this] {
         if (!m_applyingSpacing) scheduleSpacing();
     });
@@ -81,9 +92,127 @@ void BlockDecorations::setMode(const QString &mode) {
     emit modeChanged();
 }
 
+int BlockDecorations::headingLevel(const QTextBlock &block) const {
+    if (!block.isValid() || block.userState() >= MarkdownHighlighter::InsideFence
+            || block.previous().userState() >= MarkdownHighlighter::InsideFence)
+        return 0;
+    const auto marker = heading.match(block.text());
+    return marker.hasMatch() ? marker.capturedLength(1) : 0;
+}
+
+int BlockDecorations::headingAt(int position) const {
+    if (!m_doc) return -1;
+    for (auto block = m_doc->findBlock(qBound(0, position, m_doc->characterCount() - 1)); block.isValid(); block = block.previous())
+        if (headingLevel(block)) return block.position();
+    return -1;
+}
+
+void BlockDecorations::pruneFolds() {
+    QSet<int> seen;
+    for (auto it = m_folds.begin(); it != m_folds.end();) {
+        const auto block = it->block();
+        if (it->isNull() || !headingLevel(block) || seen.contains(block.blockNumber())) it = m_folds.erase(it);
+        else { seen.insert(block.blockNumber()); ++it; }
+    }
+}
+
+bool BlockDecorations::isFolded(int position) const {
+    if (!m_doc) return false;
+    const auto block = m_doc->findBlock(position);
+    return std::any_of(m_folds.begin(), m_folds.end(), [&](const QTextCursor &c) { return c.block() == block; });
+}
+
+bool BlockDecorations::toggleFold(int position) {
+    if (!m_doc) return false;
+    const auto block = m_doc->findBlock(position);
+    if (!headingLevel(block)) return false;
+    const auto it = std::find_if(m_folds.begin(), m_folds.end(), [&](const QTextCursor &c) { return c.block() == block; });
+    if (it != m_folds.end()) m_folds.erase(it);
+    else m_folds.append(QTextCursor(block));
+    applyFolds();
+    m_batch.start();
+    emit foldsChanged();
+    return true;
+}
+
+void BlockDecorations::setAllFolded(bool folded) {
+    if (!m_doc) return;
+    m_folds.clear();
+    if (folded)
+        for (auto block = m_doc->begin(); block.isValid(); block = block.next())
+            if (headingLevel(block)) m_folds.append(QTextCursor(block));
+    applyFolds();
+    revealCaret();
+    emit foldsChanged();
+}
+
+QStringList BlockDecorations::foldedHeadings() const {
+    QStringList titles;
+    for (const auto &cursor : m_folds) titles << cursor.block().text().trimmed();
+    return titles;
+}
+
+void BlockDecorations::restoreFolds(const QStringList &headings) {
+    if (!m_doc) return;
+    m_folds.clear();
+    QStringList wanted = headings;
+    for (auto block = m_doc->begin(); block.isValid() && !wanted.isEmpty(); block = block.next())
+        if (headingLevel(block) && wanted.removeOne(block.text().trimmed())) m_folds.append(QTextCursor(block));
+    applyFolds();
+    revealCaret();
+    emit foldsChanged();
+}
+
+void BlockDecorations::applyFolds() {
+    if (!m_doc) return;
+    QSet<int> folded;
+    for (const auto &cursor : m_folds) folded.insert(cursor.block().blockNumber());
+    int hiddenBelow = 0; // the level of the folded heading in force, or 0
+    int from = -1, to = -1;
+    for (auto block = m_doc->begin(); block.isValid(); block = block.next()) {
+        const int level = headingLevel(block);
+        if (level && hiddenBelow && level <= hiddenBelow) hiddenBelow = 0;
+        const bool visible = hiddenBelow == 0;
+        if (block.isVisible() != visible) {
+            block.setVisible(visible);
+            if (from < 0) from = block.position();
+            to = block.position() + block.length();
+        }
+        if (visible && level && folded.contains(block.blockNumber())) hiddenBelow = level;
+    }
+    if (from < 0) return;
+    // Visibility is layout state: tell the layout and the editor, which only
+    // redraws what a change names, without touching a character.
+    m_applyingFolds = true;
+    const int length = qMin(to, m_doc->characterCount()) - from;
+    m_doc->markContentsDirty(from, length);
+    emit m_doc->contentsChange(from, length, length);
+    emit m_doc->contentsChanged();
+    m_applyingFolds = false;
+    m_batch.start();
+}
+
+void BlockDecorations::revealCaret() {
+    if (!m_doc || m_folds.isEmpty()) return;
+    auto block = m_doc->findBlock(qBound(0, m_caret, m_doc->characterCount() - 1));
+    if (block.isVisible()) return;
+    // Open every folded heading the caret sits under.
+    int below = 7;
+    bool opened = false;
+    for (; block.isValid() && below > 1; block = block.previous()) {
+        const int level = headingLevel(block);
+        if (!level || level >= below) continue;
+        below = level;
+        const auto it = std::find_if(m_folds.begin(), m_folds.end(), [&](const QTextCursor &c) { return c.block() == block; });
+        if (it != m_folds.end()) { m_folds.erase(it); opened = true; }
+    }
+    if (opened) { applyFolds(); emit foldsChanged(); }
+}
+
 void BlockDecorations::setCaret(int position) {
     if (position == m_caret) return;
     m_caret = position;
+    revealCaret();
     updateLocation();
     m_batch.start();
     emit caretChanged();
@@ -160,6 +289,7 @@ void BlockDecorations::refresh() {
     QStringList alignment;
     int tableHeader = -1;
     for (; m_mode != "source" && block.isValid(); block = block.next()) {
+        if (!block.isVisible()) continue;
         QRectF box = layout->blockBoundingRect(block);
         if (box.top() > bottom) break;
         // The native rect covers glyphs only. Include the line-height leading
@@ -186,6 +316,13 @@ void BlockDecorations::refresh() {
             continue;
         }
         const auto marker = heading.match(line);
+        if (marker.hasMatch() && box.bottom() >= top && block.layout()->lineCount()) {
+            const auto firstLine = block.layout()->lineAt(0);
+            const QRectF lineBox(box.left(), layout->blockBoundingRect(block).y() + firstLine.y(), box.width(), firstLine.height());
+            rows.append({"fold", lineBox, pos, QVariantMap{{"folded", isFolded(pos)}, {"level", int(marker.capturedLength(1))},
+                                                           {"right", firstLine.naturalTextWidth()},
+                                                           {"title", line.mid(marker.capturedEnd()).trimmed()}}});
+        }
         if (editing && marker.hasMatch() && m_caret - pos >= marker.capturedEnd())
             rows.append({"heading", box, pos, marker.captured(1)});
         if (quote.match(line).hasMatch()) {
@@ -232,6 +369,21 @@ void BlockDecorations::refresh() {
         if (box.bottom() < top || editing) continue;
         if (MarkdownHighlighter::isThematicBreak(line))
             rows.append({"rule", box, pos, {}});
+        // Indentation guides: a hairline under each parent item's marker,
+        // down the nested items, so the levels of a list read at a glance.
+        static const QRegularExpression itemRe(QStringLiteral(R"(^((?: {4}|\t)+)(?:[-+*]|\d+[.)])\s)"));
+        if (const auto nested = itemRe.match(line); nested.hasMatch() && block.layout()->lineCount()) {
+            const QString lead = nested.captured(1);
+            const auto firstLine = block.layout()->lineAt(0);
+            const QRectF native = layout->blockBoundingRect(block);
+            int column = 0;
+            for (int i = 0; i < lead.size();) {
+                const int width = lead.at(i) == QLatin1Char('\t') ? 1 : 4;
+                const qreal x = box.left() + firstLine.cursorToX(i) + 0.5 * (firstLine.cursorToX(i + 1) - firstLine.cursorToX(i));
+                rows.append({"guide", QRectF(x, native.top() - 2, 1, native.height() + 4), pos + i, column++});
+                i += width;
+            }
+        }
         static const QRegularExpression bulletRe(QStringLiteral(R"(^(\s*)[-+*]\s+(?!\[[ xX]\](?:\s|$)))"));
         const auto bullet = bulletRe.match(line);
         if (bullet.hasMatch() && !MarkdownHighlighter::isThematicBreak(line) && block.layout()->lineCount()) {

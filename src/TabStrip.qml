@@ -627,6 +627,19 @@ Rectangle {
             onClicked: strip.workspace.closePane(strip.paneIndex)
         }
 
+        // Bookmarks the note this pane shows; filled while it is bookmarked.
+        BarButton {
+            id: bookmarkButton
+            objectName: "bookmarkButton"
+            readonly property var library: strip.host ? strip.host.library : null
+            readonly property bool marked: !!library && library.currentPinned
+            visible: strip.here && !strip.pane.home && !!library && library.currentPath !== ""
+            iconName: marked ? "bookmark-filled" : "bookmark"
+            iconColor: marked ? strip.ui.accent : strip.ui.text
+            tooltip: marked ? qsTr("Remove bookmark") : qsTr("Bookmark this note")
+            onClicked: library.setPinned(library.currentPath, !marked)
+        }
+
         BarButton {
             objectName: "inspectorToggle"
             visible: strip.workspace.panes.length === 1 && !strip.pane.home

@@ -4,6 +4,7 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
 import QtQuick.Window
+import Corvus.Editor 1.0
 
 ApplicationWindow {
     id: window
@@ -117,7 +118,10 @@ ApplicationWindow {
     // is kept for when the window widens again.
     readonly property bool sidebarFloats: width < theme.s(820)
     readonly property int sideWidth: Math.min(Math.max(theme.s(200), sidebarSize), width * (sidebarFloats ? 0.5 : 0.36))
-    readonly property int sidebarInlineWidth: sidebarFloats || !sidebarVisible || chromeHidden ? 0 : sideWidth + theme.islandGap
+    // The icon rail stands in for the sidebar while it is hidden.
+    readonly property bool railShown: !sidebarShown && !chromeHidden && !focusMode && workspace.folderPath !== ""
+    readonly property int sidebarInlineWidth: (railShown ? theme.s(48) + theme.islandGap : 0)
+        + (sidebarFloats || !sidebarVisible || chromeHidden ? 0 : sideWidth + theme.islandGap)
     readonly property int listWidth: theme.s(248)
     readonly property int deskWidth: width - 2 * theme.islandGap - sidebarInlineWidth
     readonly property bool listFloats: sidebarFloats || deskWidth - listWidth - theme.islandGap < theme.s(480)
@@ -270,6 +274,18 @@ ApplicationWindow {
 
     readonly property alias pagePreview: preview
     HoverPreview { id: preview; host: window; ui: theme }
+    // Corvus Sync: the vault backed up to, and merged with, a GitHub repository.
+    readonly property alias sidebarView: sidebar
+    readonly property alias commandRegistry: registry
+    readonly property alias vaultSync: syncEngine
+    VaultSync {
+        id: syncEngine
+        root: window.library ? window.library.rootPath : ""
+        onNotify: text => window.showToast(text)
+        onRestored: path => { window.workspace.folder = "file://" + path; }
+    }
+    readonly property alias webLinkCard: webCard
+    WebLinkCard { id: webCard; host: window; ui: theme }
 
     function openPdf(link) {
         if (!link.exists) {
@@ -407,6 +423,8 @@ ApplicationWindow {
         case "font": settingsSheet.show("editor"); break;
         case "settings": settingsSheet.show(); break;
         case "appearance": settingsSheet.show("appearance"); break;
+        case "sync-settings": settingsSheet.show("sync"); break;
+        case "sync-now": if (vaultSync.enabled) vaultSync.syncNow(); else settingsSheet.show("sync"); break;
         case "bigger": if (referenceActive) activePane.zoom(id); else if (graphActive) activePane.zoomGraph(1.25); else current.increaseTextSize(); break;
         case "smaller": if (referenceActive) activePane.zoom(id); else if (graphActive) activePane.zoomGraph(0.8); else current.decreaseTextSize(); break;
         case "reset-size": if (referenceActive) activePane.zoom(id); else if (graphActive) activePane.zoomGraph(0); else current.resetTextSize(); break;
@@ -664,6 +682,13 @@ ApplicationWindow {
         RowLayout {
             anchors.fill: parent
             spacing: theme.islandGap
+            IconRail {
+                ui: theme
+                host: window
+                visible: window.railShown
+                Layout.fillHeight: true
+                Layout.preferredWidth: width
+            }
             Item {
                 visible: window.sidebarShown && !window.sidebarFloats
                 Layout.preferredWidth: window.sideWidth
@@ -770,6 +795,8 @@ ApplicationWindow {
                 noteListOpen: window.listShown
                 onToggleNoteList: window.toggleNoteList()
                 onSettingsRequested: window.runCommand("settings")
+                sync: window.vaultSync
+                onSyncRequested: window.runCommand("sync-settings")
                 onDailySettingsRequested: window.runCommand("daily-settings")
                 updateLinksOnRename: settingsStore.updateLinksOnRename
                 confirmTrash: settingsStore.confirmTrash

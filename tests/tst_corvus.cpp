@@ -42,6 +42,8 @@
 #include "renderservice.h"
 #include "notecomposer.h"
 #include "markdownrenderer.h"
+#include "linkpreview.h"
+#include "vaultsync.h"
 #include "frontmatterwriter.h"
 #include "coverrenderer.h"
 #include "graphitem.h"
@@ -353,6 +355,119 @@ private slots:
         QCOMPARE(workspace->data(workspace->index(0), Workspace::ReferenceRole).toString(), "home");
         QTRY_VERIFY(restored.window->property("homeActive").toBool());
         QVERIFY2(restored.warnings.messages().isEmpty(), qPrintable(restored.warnings.messages().join('\n')));
+    }
+
+    // Folding, bare web links, the right panel's vault graph, the bookmark
+    // button and the Sync page, in the real window.
+    void foldsLinksGraphAndSync() {
+        QTemporaryDir dir;
+        const QByteArray note =
+            "# Alpha\n"
+            "Read https://example.com and [Example](https://example.org) or www.corvus.test/page. ~~gone~~\n"
+            "- item one\n"
+            "    - nested item\n"
+            "        - deeper item\n"
+            "## Section B\n"
+            "para b\n"
+            "\n"
+            "more b\n"
+            "### Sub of B\n"
+            "inside sub\n"
+            "## Section C\n"
+            "#work/client #idea\n";
+        writeFile(dir.filePath("Alpha.md"), note);
+        writeFile(dir.filePath("Beta.md"), "# Beta\nSee [[Alpha#Section B]] #idea\n");
+        const QString shots = qEnvironmentVariable("CORVUS_PROBE_DIR");
+        const auto shot = [&](QQuickWindow *window, const char *name) {
+            if (shots.isEmpty()) return;
+            QTest::qWait(250);
+            window->grabWindow().save(shots + "/" + name + ".png");
+        };
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(dir.filePath("Alpha.md"));
+        QVERIFY(editor);
+        notes.window->setProperty("inspectorVisible", true);
+        auto *pane = notes.pane();
+        auto *backend = workspaceOf(notes)->activeBackend();
+
+        // Bare addresses are links; [text](url) keeps its own destination.
+        const QString text = editor->property("text").toString();
+        QCOMPARE(backend->linkUrlAt(text.indexOf("example.com")), QString("https://example.com"));
+        QCOMPARE(backend->linkUrlAt(text.indexOf("corvus.test")), QString("https://www.corvus.test/page"));
+        QCOMPARE(backend->linkUrlAt(text.indexOf("Example]") + 1), QString("https://example.org"));
+        QVERIFY(backend->linkUrlAt(text.indexOf("Read")).isEmpty());
+        shot(notes.window, "01-note");
+
+        // Folding Section B hides its lines and its subheading, not Section C.
+        auto *decorations = findInWindow<QObject *>(pane, "blockDecorations");
+        QVERIFY(decorations);
+        const int sectionB = text.indexOf("## Section B");
+        const auto rectOf = [&](int position) {
+            QRectF rect;
+            QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, rect), Q_ARG(int, position));
+            return rect;
+        };
+        const qreal cBefore = rectOf(text.indexOf("## Section C")).y();
+        QVariant folded;
+        QMetaObject::invokeMethod(pane, "toggleHeadingFold", Q_RETURN_ARG(QVariant, folded), Q_ARG(QVariant, sectionB));
+        QVERIFY(folded.toBool());
+        QCOMPARE(decorations->property("foldCount").toInt(), 1);
+        QTRY_VERIFY(rectOf(text.indexOf("## Section C")).y() < cBefore - 40);
+        QCOMPARE(editor->property("text").toString(), text);
+        QVERIFY(!backend->property("modified").toBool());
+        QVERIFY(findInWindow<QQuickItem *>(pane, "foldedEllipsis"));
+        shot(notes.window, "02-folded");
+        // The fold is remembered for the note.
+        QTRY_VERIFY(QSettings().value("ui/folds/" + QString(QCryptographicHash::hash(
+            QUrl::fromLocalFile(dir.filePath("Alpha.md")).toString().toUtf8(), QCryptographicHash::Md5).toHex())).toString().contains("Section B"));
+        // The caret walking into the folded lines opens them again.
+        editor->setProperty("cursorPosition", text.indexOf("inside sub"));
+        QTRY_COMPARE(decorations->property("foldCount").toInt(), 0);
+        QTRY_COMPARE(rectOf(text.indexOf("## Section C")).y(), cBefore);
+        // Copy link to heading.
+        QMetaObject::invokeMethod(pane, "copyHeadingLink", Q_ARG(QVariant, sectionB + 3));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("[[Alpha#Section B]]"));
+
+        // The right panel's Graph tab shows the whole vault, tags coloured.
+        auto *panel = findInWindow<QObject *>(notes.window, "inspector");
+        QVERIFY(panel);
+        panel->setProperty("tab", "graph");
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.window, "globalGraph"));
+        auto *graph = findInWindow<QQuickItem *>(notes.window, "globalGraph");
+        QTRY_VERIFY(graph->property("count").toInt() >= 2);
+        shot(notes.window, "03-graph-tab");
+
+        // The bookmark button bookmarks the open note.
+        auto *bookmark = findInWindow<QQuickItem *>(notes.window, "bookmarkButton");
+        QVERIFY(bookmark && bookmark->isVisible());
+        QMetaObject::invokeMethod(bookmark, "clicked");
+        QTRY_VERIFY(notes.library->currentPinned());
+        QCOMPARE(bookmark->property("iconName").toString(), QString("bookmark-filled"));
+        QMetaObject::invokeMethod(bookmark, "clicked");
+        QTRY_VERIFY(!notes.library->currentPinned());
+
+        // Tab nests a list item and Shift+Tab lifts it back out.
+        const int itemOne = text.indexOf("item one") + 3;
+        editor->setProperty("cursorPosition", itemOne);
+        QTest::keyClick(notes.window, Qt::Key_Tab);
+        QTRY_VERIFY(editor->property("text").toString().contains("    - item one\n"));
+        QTest::keyClick(notes.window, Qt::Key_Backtab, Qt::ShiftModifier);
+        QTRY_COMPARE(editor->property("text").toString(), text);
+        // Nested items get indentation guides.
+        QTRY_VERIFY(findInWindow<QQuickItem *>(pane, "indentGuide"));
+
+        // Settings › Sync opens, off for a vault that was never connected.
+        auto *sheet = findInWindow<QObject *>(notes.window, "settingsSheet");
+        QMetaObject::invokeMethod(sheet, "show", Q_ARG(QVariant, "sync"));
+        QTRY_VERIFY(sheet->property("opened").toBool());
+        QTRY_VERIFY(findInWindow<QQuickItem *>(notes.window, "syncStatus"));
+        auto *sync = notes.window->property("vaultSync").value<QObject *>();
+        QVERIFY(sync);
+        QCOMPARE(sync->property("state").toString(), QString("off"));
+        shot(notes.window, "04-sync");
+        QMetaObject::invokeMethod(sheet, "close");
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
     void bloomHomeFollowsPreset() {
@@ -1729,6 +1844,8 @@ private slots:
         qmlRegisterType<BoardItem>("Corvus.Editor", 1, 0, "BoardItem");
         qmlRegisterType<NoteComposer>("Corvus.Editor", 1, 0, "NoteComposer");
         qmlRegisterType<MarkdownRenderer>("Corvus.Editor", 1, 0, "MarkdownRenderer");
+        qmlRegisterType<LinkPreview>("Corvus.Editor", 1, 0, "LinkPreview");
+        qmlRegisterType<VaultSync>("Corvus.Editor", 1, 0, "VaultSync");
         qmlRegisterType<FrontmatterWriter>("Corvus.Editor", 1, 0, "FrontmatterWriter");
         CoverRenderer::registerTypes();
         qmlRegisterType<GraphItem>("Corvus.Editor", 1, 0, "GraphItem");

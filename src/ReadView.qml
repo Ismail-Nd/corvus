@@ -69,8 +69,12 @@ Flickable {
         } else if (action.image !== undefined) lightbox.show(page.images, action.image)
         else if (action.anchor) goTo(action.anchor)
         else if (action.external) {
-            external.message = action.external
-            external.open()
+            // Web and mail links open as on a page; anything else asks first.
+            if (/^(https?|mailto|ftp):/i.test(action.external)) Qt.openUrlExternally(action.external)
+            else {
+                external.message = action.external
+                external.open()
+            }
         } else if (action.missing) pane.openWikiLink(action.missing)
         else if (action.path) host.openAt(action.url, action.position)
     }
@@ -183,8 +187,16 @@ Flickable {
                 else if (action && action.path)
                     preview.track(body, mouse.x, mouse.y, action.path, action.position, mouse.modifiers, 600)
                 else preview.leave(body)
+                const card = reader.host.webLinkCard
+                if (card) {
+                    if (action && action.external) card.track(body, mouse.x, mouse.y, action.external)
+                    else card.leave(body)
+                }
             }
-            onExited: reader.host.pagePreview.leave(body)
+            onExited: {
+                reader.host.pagePreview.leave(body)
+                if (reader.host.webLinkCard) reader.host.webLinkCard.leave(body)
+            }
         }
     }
 

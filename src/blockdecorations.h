@@ -6,6 +6,8 @@
 #include <QTextDocument>
 #include <QTimer>
 #include <QTextBlockFormat>
+#include <QTextCursor>
+#include <QTextBlock>
 
 // Layout observations only. None of the items painted by the editor are
 // inserted into the text, even temporarily.
@@ -15,6 +17,7 @@ class BlockDecorations : public QAbstractListModel {
     Q_PROPERTY(int caret READ caret WRITE setCaret NOTIFY caretChanged)
     Q_PROPERTY(QPoint location READ location NOTIFY locationChanged)
     Q_PROPERTY(QRectF viewport READ viewport WRITE setViewport NOTIFY viewportChanged)
+    Q_PROPERTY(int foldCount READ foldCount NOTIFY foldsChanged)
 public:
     explicit BlockDecorations(QObject *parent = nullptr);
     Q_INVOKABLE void attach(QQuickTextDocument *quick);
@@ -23,6 +26,17 @@ public:
     // Called when the editor's font changes, since margins follow its size.
     Q_INVOKABLE void scheduleSpacing();
     Q_INVOKABLE void settleSpacing();
+    // Heading folds: a folded heading hides every line up to the next heading
+    // of its level or higher. The text is untouched and nothing reaches the
+    // undo history; moving the caret into a folded section opens it.
+    Q_INVOKABLE bool toggleFold(int position);
+    Q_INVOKABLE bool isFolded(int position) const;
+    Q_INVOKABLE void setAllFolded(bool folded);
+    Q_INVOKABLE QStringList foldedHeadings() const;
+    Q_INVOKABLE void restoreFolds(const QStringList &headings);
+    // The heading line at or above `position`, or -1.
+    Q_INVOKABLE int headingAt(int position) const;
+    int foldCount() const { return m_folds.size(); }
     QString mode() const { return m_mode; }
     int caret() const { return m_caret; }
     QPoint location() const { return m_location; }
@@ -38,6 +52,7 @@ signals:
     void caretChanged();
     void locationChanged();
     void viewportChanged();
+    void foldsChanged();
 private:
     void refresh();
     void updateLocation();
@@ -47,6 +62,13 @@ private:
     // takes the text and its spacing back together and nothing extra lands
     // on the undo stack. Never changes a character.
     void applySpacing();
+    int headingLevel(const QTextBlock &block) const;
+    void pruneFolds();
+    void applyFolds();
+    void revealCaret();
+    QList<QTextCursor> m_folds;
+    bool m_applyingFolds = false;
+    bool m_foldQueued = false;
     QTimer m_spacing;
     bool m_applyingSpacing = false;
     QTimer m_batch;

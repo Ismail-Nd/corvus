@@ -30,6 +30,11 @@
         <file alias="SectionHeading.qml">SectionHeading.qml</file>
         <file alias="SidebarTabs.qml">SidebarTabs.qml</file>
         <file alias="icons/star.svg">icons/star.svg</file>
+        <file alias="icons/bookmark.svg">icons/bookmark.svg</file>
+        <file alias="icons/bookmark-filled.svg">icons/bookmark-filled.svg</file>
+        <file alias="icons/sync.svg">icons/sync.svg</file>
+        <file alias="icons/cloud.svg">icons/cloud.svg</file>
+        <file alias="icons/cloud-off.svg">icons/cloud-off.svg</file>
         <file alias="icons/settings.svg">icons/settings.svg</file>
         <file alias="icons/sort.svg">icons/sort.svg</file>
         <file>BookmarksView.qml</file>
@@ -69,6 +74,8 @@
         <file>PropertyEditor.qml</file>
         <file>ReadView.qml</file>
         <file>HoverPreview.qml</file>
+        <file>WebLinkCard.qml</file>
+        <file>IconRail.qml</file>
         <file>Lightbox.qml</file>
         <file>TablePill.qml</file>
         <file alias="DocumentPane.qml">DocumentPane.qml</file>

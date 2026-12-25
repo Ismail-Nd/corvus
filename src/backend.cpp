@@ -684,6 +684,10 @@ QString Backend::clipboardUrl() const {
     return normalizedLinkUrl(mimeData->text());
 }
 
+void Backend::copyText(const QString &text) const {
+    if (auto *clipboard = QGuiApplication::clipboard()) clipboard->setText(text);
+}
+
 QString Backend::clipboardText() const {
     const QClipboard *clipboard = QGuiApplication::clipboard();
     if (!clipboard)
@@ -749,6 +753,10 @@ QVariantMap Backend::emphasisSpanAt(int position, const QString &marker) const {
             || block.previous().userState() >= MarkdownHighlighter::InsideFence)
         return {};
 
+    // Highlight and code have no emphasis span to take apart: they just wrap.
+    if (marker != QStringLiteral("**") && marker != QStringLiteral("~~") && marker != QStringLiteral("*")
+            && marker != QStringLiteral("_"))
+        return {};
     using Kind = MarkdownHighlighter::InlineKind;
     const Kind kind = marker == QStringLiteral("**") ? Kind::Bold
         : marker == QStringLiteral("~~")              ? Kind::Strikethrough

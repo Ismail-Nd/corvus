@@ -61,10 +61,10 @@ Rectangle {
                 { icon: "heading2", label: qsTr("Heading 2"), prefix: "## " },
                 { icon: "bold", label: qsTr("Bold · Ctrl+B"), marker: "**" },
                 { icon: "italic", label: qsTr("Italic · Ctrl+I"), marker: "*" },
-                { letter: "S", label: qsTr("Strikethrough · Ctrl+Shift+X"), marker: "~~" },
-                { icon: "code", label: qsTr("Inline code"), marker: "`" },
+                { icon: "strikethrough", label: qsTr("Strikethrough · Ctrl+Shift+X"), marker: "~~" },
+                { icon: "code", label: qsTr("Inline code · Ctrl+Shift+K"), marker: "`" },
                 { icon: "link", label: qsTr("Link · Ctrl+K") },
-                { letter: "H", label: qsTr("Highlight"), marker: "==" },
+                { icon: "marker", label: qsTr("Highlight · Ctrl+Shift+M"), marker: "==" },
                 { icon: "list", label: qsTr("Bullet list"), prefix: "- " },
                 { icon: "file-plus", label: qsTr("Extract selection to new note"), extract: true },
                 { icon: "task", label: qsTr("Task list"), prefix: "- [ ] " }

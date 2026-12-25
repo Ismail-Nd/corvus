@@ -33,6 +33,8 @@
 #include "boarditem.h"
 #include "notecomposer.h"
 #include "markdownrenderer.h"
+#include "linkpreview.h"
+#include "vaultsync.h"
 #include "frontmatterwriter.h"
 #include "coverrenderer.h"
 #include "graphitem.h"
@@ -124,6 +126,8 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<BoardItem>("Corvus.Editor", 1, 0, "BoardItem");
     qmlRegisterType<NoteComposer>("Corvus.Editor", 1, 0, "NoteComposer");
     qmlRegisterType<MarkdownRenderer>("Corvus.Editor", 1, 0, "MarkdownRenderer");
+    qmlRegisterType<LinkPreview>("Corvus.Editor", 1, 0, "LinkPreview");
+    qmlRegisterType<VaultSync>("Corvus.Editor", 1, 0, "VaultSync");
     qmlRegisterType<FrontmatterWriter>("Corvus.Editor", 1, 0, "FrontmatterWriter");
     CoverRenderer::registerTypes();
     qmlRegisterType<GraphItem>("Corvus.Editor", 1, 0, "GraphItem");

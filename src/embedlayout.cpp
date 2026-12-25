@@ -112,6 +112,12 @@ qreal EmbedLayout::top(QObject *document, int position) const {
     return doc->documentLayout()->blockBoundingRect(doc->findBlock(position)).top();
 }
 
+bool EmbedLayout::hidden(QObject *document, int position) const {
+    auto *doc = textDocument(document);
+    if (!doc || position < 0 || position >= doc->characterCount()) return false;
+    return !doc->findBlock(position).isVisible();
+}
+
 bool EmbedLayout::space(QObject *document, const QVariantList &cards) {
     auto *doc = textDocument(document);
     if (!doc) return false;

@@ -8,6 +8,14 @@
 #include <QUrl>
 
 namespace {
+
+// Every tag keeps one colour from session to session: its hue comes from the
+// tag's top-level name, so #work and #work/client share a family.
+QColor tagColor(const QString &tag) {
+    const QString root = tag.section(QLatin1Char('/'), 0, 0).toLower();
+    const uint hue = qHash(root, 0x5eed) % 360;
+    return QColor::fromHsl(int(hue), 170, 150);
+}
 using Node = GraphData::Node;
 
 void addTarget(QList<Node> &targets, const QString &root, const IndexedNote &note,
@@ -159,7 +167,7 @@ GraphData GraphModel::update(const NoteIndex &index, const QVariantMap &options)
             }
             if (tags)
                 for (const auto &tag : note.metadata.tags)
-                    source.targets.append({"#" + tag, "#" + tag, GraphData::Tag, {}});
+                    source.targets.append({"#" + tag, "#" + tag, GraphData::Tag, tagColor(tag)});
         }
         if (source.included) {
             ids.insert(note.path, graph.nodes.size());

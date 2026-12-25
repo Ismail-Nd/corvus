@@ -52,6 +52,9 @@ Rectangle {
                                            : view === "bookmarks" ? bookmarksViewSource : ""
     readonly property bool hasFolder: workspace.folder.toString() !== ""
     signal settingsRequested()
+    signal syncRequested()
+    // Corvus Sync, when the window has it: its state shows in the footer.
+    property var sync: null
     // From Settings › Files & links.
     property bool updateLinksOnRename: true
     property bool confirmTrash: true
@@ -920,6 +923,27 @@ Rectangle {
                     color: ui.muted; font.family: ui.uiFont; font.pixelSize: ui.caption
                     text: sidebar.library ? qsTr("%Ln notes", "", sidebar.library.noteCount) : ""
                     elide: Text.ElideRight
+                }
+                SideButton {
+                    id: syncButton
+                    objectName: "syncButton"
+                    readonly property string state: sidebar.sync ? sidebar.sync.state : "off"
+                    iconName: state === "off" ? "cloud" : state === "syncing" ? "sync"
+                            : state === "offline" || state === "error" ? "cloud-off" : "cloud"
+                    iconColor: state === "error" ? ui.danger : state === "off" ? ui.muted
+                             : state === "pending" || state === "offline" ? "#d8a23a" : ui.accent
+                    tooltip: state === "off" ? qsTr("Sync: back up this vault to GitHub")
+                           : state === "syncing" ? qsTr("Syncing…")
+                           : state === "pending" ? qsTr("Sync: changes waiting")
+                           : state === "offline" ? qsTr("Sync: offline, changes kept")
+                           : state === "error" ? qsTr("Sync: %1").arg(sidebar.sync.message)
+                           : qsTr("Sync: backed up")
+                    RotationAnimator on rotation {
+                        from: 0; to: -360; duration: 1100; loops: Animation.Infinite
+                        running: syncButton.state === "syncing"
+                        onRunningChanged: if (!running) syncButton.rotation = 0
+                    }
+                    onClicked: sidebar.syncRequested()
                 }
                 SideButton {
                     id: dailyButton

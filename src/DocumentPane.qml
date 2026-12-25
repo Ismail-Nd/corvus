@@ -462,6 +462,20 @@ Item {
 
     Shortcut {
         enabled: win.editKeysEnabled
+        sequence: "Ctrl+Shift+M"
+        context: Qt.WindowShortcut
+        onActivated: editor.wrapSelection("==")
+    }
+
+    Shortcut {
+        enabled: win.editKeysEnabled
+        sequence: "Ctrl+Shift+K"
+        context: Qt.WindowShortcut
+        onActivated: editor.wrapSelection("`")
+    }
+
+    Shortcut {
+        enabled: win.editKeysEnabled
         sequence: "Ctrl+K"
         context: Qt.WindowShortcut
         onActivated: editor.insertLink()
@@ -512,6 +526,7 @@ Item {
         }
 
         function onSaveSucceeded() {
+            if (win.hostWindow && win.hostWindow.vaultSync) win.hostWindow.vaultSync.noteSaved();
             win.saveFailed = false;
             // Only a save the writer chose in the prompt carries out the
             // pending close or open, never an auto-save that lands meanwhile.
@@ -543,6 +558,41 @@ Item {
         fileMode: Dialogs.FileDialog.OpenFile
         nameFilters: [qsTr("Markdown files (*.md *.markdown)"), qsTr("All files (*)")]
         onAccepted: win.requestOpen(selectedFile)
+    }
+
+    // Pictures for the note: copied into the attachments folder under their
+    // own names, embedded where the caret was when the dialog opened.
+    Dialogs.FileDialog {
+        id: imageFileDialog
+        objectName: "imageFileDialog"
+        property int start: 0
+        property int end: 0
+        title: qsTr("Insert image")
+        fileMode: Dialogs.FileDialog.OpenFiles
+        nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.gif *.webp *.svg *.bmp *.avif)"), qsTr("All files (*)")]
+        onAccepted: win.insertImages(selectedFiles, start, end)
+        onRejected: editor.forceActiveFocus()
+    }
+    function pickImage(start, end) {
+        imageFileDialog.start = start === undefined ? editor.selectionStart : start;
+        imageFileDialog.end = end === undefined ? editor.selectionEnd : end;
+        imageFileDialog.open();
+    }
+    // Embeds each picture on its own line at start..end; returns how many.
+    function insertImages(urls, start, end) {
+        const embeds = [];
+        for (let i = 0; i < urls.length; ++i) {
+            const embed = attachments.importImageFile(attachments.root, attachments.folder, urls[i]);
+            if (embed) embeds.push(embed);
+        }
+        if (!embeds.length) return 0;
+        const from = Math.max(0, Math.min(start, editor.length)), to = Math.max(from, Math.min(end, editor.length));
+        const before = from > 0 && editor.getText(from - 1, from) !== "\n" ? "\n" : "";
+        const after = to < editor.length && editor.getText(to, to + 1) !== "\n" ? "\n" : "";
+        const text = before + embeds.join("\n") + after;
+        EditorMutations.replaceRange(editor, from, to, text, text.length - after.length, text.length - after.length);
+        editor.forceActiveFocus();
+        return embeds.length;
     }
 
     Dialogs.FileDialog {
@@ -697,6 +747,56 @@ Item {
         if (item.line && editor.selectionStart !== editor.selectionEnd) prefixLines(item.line);
         else insertSlashItem(item, editor.selectionStart, editor.selectionEnd);
         return true;
+    }
+
+    // Heading folds, kept per note between sessions.
+    readonly property string foldKey: backend.fileUrl.toString() !== "" ? "folds/" + Qt.md5(backend.fileUrl.toString()) : ""
+    property bool foldsRestored: false
+    function toggleHeadingFold(position) {
+        const at = decorations.headingAt(position === undefined ? editor.cursorPosition : position);
+        if (at < 0) return false;
+        const folding = !decorations.isFolded(at);
+        // Folding the section the caret is in sends the caret to its heading.
+        if (folding && editor.cursorPosition > at) editor.cursorPosition = editor.text.indexOf("\n", at) < 0 ? editor.length : editor.text.indexOf("\n", at);
+        decorations.toggleFold(at);
+        return true;
+    }
+    function foldAllHeadings(folded) {
+        if (folded) {
+            const at = decorations.headingAt(editor.cursorPosition);
+            if (at >= 0) editor.cursorPosition = at;
+        }
+        decorations.setAllFolded(folded);
+    }
+    // [[Note#Heading]] for the heading at `position` (or the caret's), on the clipboard.
+    function copyHeadingLink(position) {
+        const at = decorations.headingAt(position < 0 ? editor.cursorPosition : position);
+        if (at < 0 || !library) { hostWindow.showToast(qsTr("Put the caret under a heading to link to it.")); return; }
+        const end = editor.text.indexOf("\n", at);
+        const title = editor.text.slice(at, end < 0 ? editor.length : end).replace(/^#{1,6}\s+/, "").replace(/\s+#+\s*$/, "").trim();
+        const note = backend.fileName.replace(/\.(md|markdown)$/i, "");
+        const link = "[[" + note + "#" + title.replace(/[\[\]|#^]/g, " ").replace(/\s+/g, " ").trim() + "]]";
+        backend.copyText(link);
+        hostWindow.showToast(qsTr("Copied %1").arg(link));
+    }
+    function saveFolds() {
+        if (foldKey && foldsRestored) backend.setUiState(foldKey, JSON.stringify(decorations.foldedHeadings()));
+    }
+    function restoreFolds() {
+        foldsRestored = false;
+        let titles = [];
+        try { titles = foldKey ? JSON.parse(backend.uiState(foldKey, "[]")) : []; } catch (e) { titles = []; }
+        if (Array.isArray(titles) && titles.length) decorations.restoreFolds(titles);
+        foldsRestored = true;
+    }
+    Timer { id: foldRestore; interval: 0; onTriggered: win.restoreFolds() }
+    Connections {
+        target: backend
+        function onFileUrlChanged() { foldRestore.restart(); }
+    }
+    Connections {
+        target: decorations
+        function onFoldsChanged() { win.saveFolds(); }
     }
 
     function prefixLines(prefix) {
@@ -974,8 +1074,9 @@ Item {
             const label = qsTr("link text");
             EditorMutations.replaceRange(editor, start, end, "[" + label + "](https://)", 1, 1 + label.length);
         } else if (item.inline === "image") {
-            const alt = qsTr("description");
-            EditorMutations.replaceRange(editor, start, end, "![" + alt + "](image.png)", 2, 2 + alt.length);
+            // The typed "/image" goes; the picture lands where it was.
+            EditorMutations.replaceRange(editor, start, end, "", 0, 0);
+            pickImage(start, start);
         } else if (item.inline === "date") {
             // Written into the note, so in a form any reader and tool
             // understands rather than the interface language's.
@@ -1210,7 +1311,10 @@ Item {
             }
 
             onMovementStarted: wheelScroll.stop()
-            onContentYChanged: editor.hoveredLinkUrl = ""
+            onContentYChanged: {
+                editor.hoveredLinkUrl = "";
+                if (win.hostWindow && win.hostWindow.webLinkCard) win.hostWindow.webLinkCard.leave(editor);
+            }
 
             // Ctrl+wheel changes the text size, as it does in a browser. A
             // wheel notch is a whole step, but a touchpad trickles in pixels,
@@ -1331,10 +1435,10 @@ Item {
                     y: editor.y + bounds.y
                     width: editor.width
                     height: bounds.height
-                    z: kind === "task" || kind === "language" || kind === "table" || kind === "callout" || kind === "bullet" ? 1 : -1
+                    z: kind === "task" || kind === "language" || kind === "table" || kind === "callout" || kind === "bullet" || kind === "fold" ? 1 : -1
                     visible: (kind !== "well" && kind !== "language") || !liveFormulae.replacesBlock(offset)
                     sourceComponent: kind === "task" ? taskBox : kind === "language" ? languageLabel
-                        : kind === "heading" ? headingMarker : kind === "quote" ? quoteBar
+                        : kind === "heading" ? headingMarker : kind === "fold" ? foldToggle : kind === "guide" ? indentGuide : kind === "quote" ? quoteBar
                         : kind === "callout" ? calloutHeader : kind === "bullet" ? bulletDot
                         : kind === "well" ? codeWell : kind === "table" ? tableRow : ruleBar
 
@@ -1446,6 +1550,81 @@ Item {
                                     tooltip: qsTr("Copy code")
                                     onClicked: decorations.copyCode(decoration.offset)
                                 }
+                            }
+                        }
+                    }
+                    // A chevron left of every heading: it shows on hover and
+                    // stays while the heading is folded, with a link button
+                    // beside it and a "…" after the folded title.
+                    Component {
+                        id: indentGuide
+                        Rectangle { objectName: "indentGuide"; color: win.ui.hairline; opacity: 0.9 }
+                    }
+                    Component {
+                        id: foldToggle
+                        Item {
+                            id: foldRow
+                            readonly property bool folded: !!decoration.detail.folded
+                            readonly property bool lineHovered: editor.linkHoverY >= 0 && editor.linkHoverY >= decoration.bounds.y
+                                                               && editor.linkHoverY < decoration.bounds.y + decoration.bounds.height
+                            readonly property bool shown: folded || lineHovered || chevronMouse.containsMouse || linkMouse.containsMouse
+                            Rectangle {
+                                id: chevron
+                                objectName: "headingFold"
+                                anchors.right: parent.left
+                                anchors.rightMargin: win.ui.s(30)
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: win.ui.s(20); height: width; radius: win.ui.radiusSmall
+                                color: chevronMouse.containsMouse ? win.ui.hover : "transparent"
+                                opacity: foldRow.shown ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: 90 } }
+                                OutlineIcon {
+                                    anchors.centerIn: parent
+                                    width: win.ui.s(14); height: width
+                                    name: foldRow.folded ? "chevron-right" : "chevron-down"
+                                    color: foldRow.folded ? win.ui.accent : win.ui.muted
+                                }
+                                MouseArea {
+                                    id: chevronMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.toggleHeadingFold(decoration.offset)
+                                }
+                                ToolTip.visible: chevronMouse.containsMouse
+                                ToolTip.delay: 450
+                                ToolTip.text: foldRow.folded ? qsTr("Unfold heading (Ctrl+Shift+[)") : qsTr("Fold heading (Ctrl+Shift+[)")
+                            }
+                            Rectangle {
+                                objectName: "headingLink"
+                                visible: !!win.library && backend.fileUrl.toString() !== ""
+                                anchors.right: chevron.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: win.ui.s(20); height: width; radius: win.ui.radiusSmall
+                                color: linkMouse.containsMouse ? win.ui.hover : "transparent"
+                                opacity: foldRow.lineHovered || linkMouse.containsMouse || chevronMouse.containsMouse ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: 90 } }
+                                OutlineIcon { anchors.centerIn: parent; width: win.ui.s(13); height: width; name: "link"; color: win.ui.muted }
+                                MouseArea {
+                                    id: linkMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.copyHeadingLink(decoration.offset)
+                                }
+                                ToolTip.visible: linkMouse.containsMouse
+                                ToolTip.delay: 450
+                                ToolTip.text: qsTr("Copy link to this heading")
+                            }
+                            Rectangle {
+                                objectName: "foldedEllipsis"
+                                visible: foldRow.folded
+                                x: Math.min(parent.width - width, decoration.detail.right + win.ui.gap8)
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: dots.implicitWidth + win.ui.gap12; height: win.ui.s(18); radius: height / 2
+                                color: ellipsisMouse.containsMouse ? win.ui.hover : win.ui.chip
+                                Text { id: dots; anchors.centerIn: parent; text: "…"; color: win.ui.muted; font.pixelSize: win.ui.small; font.family: win.ui.uiFont }
+                                MouseArea { id: ellipsisMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.toggleHeadingFold(decoration.offset) }
                             }
                         }
                     }
@@ -1642,6 +1821,7 @@ Item {
                 property int shownCaret: 0
                 property bool placedByPointer: false
                 property int clickedPosition: -1
+                property bool pressedRendered: false
                 function showCaret() {
                     if (pointer.active) return;
                     shownCaret = cursorPosition;
@@ -1651,7 +1831,15 @@ Item {
                     id: pointer
                     acceptedButtons: Qt.LeftButton
                     onActiveChanged: {
-                        if (active) { editor.placedByPointer = true; return; }
+                        if (active) {
+                            editor.placedByPointer = true;
+                            // Whether the pressed line showed its rendered
+                            // links, not their Markdown, when the press began.
+                            const at = editor.positionAt(point.position.x, point.position.y);
+                            const lineOf = p => editor.text.lastIndexOf("\n", p - 1);
+                            editor.pressedRendered = win.viewMode === "live" && lineOf(at) !== lineOf(editor.shownCaret);
+                            return;
+                        }
                         // The line left behind may fold up; the clicked one stays put.
                         const before = editor.positionToRectangle(editor.cursorPosition).y;
                         editor.showCaret();
@@ -1856,10 +2044,13 @@ Item {
                     enabled: !editor.readOnly
                     onDropped: drop => {
                         const format = drop.formats.find(f => f.startsWith("image/"))
-                        const embed = drop.hasUrls ? attachments.dropImage(attachments.root, attachments.folder, drop.urls[0])
-                            : format ? attachments.dropData(attachments.root, attachments.folder, drop.getDataAsArrayBuffer(format)) : ""
-                        if (!embed) return
                         const pos = editor.positionAt(drop.x, drop.y)
+                        if (drop.hasUrls) {
+                            if (win.insertImages(drop.urls, pos, pos)) drop.accept(Qt.CopyAction)
+                            return
+                        }
+                        const embed = format ? attachments.dropData(attachments.root, attachments.folder, drop.getDataAsArrayBuffer(format)) : ""
+                        if (!embed) return
                         EditorMutations.replaceRange(editor, pos, pos, embed)
                         drop.accept(Qt.CopyAction)
                     }
@@ -2046,7 +2237,7 @@ Item {
 
                 property string hoveredLinkUrl: ""
                 property real linkHoverX: 0
-                property real linkHoverY: 0
+                property real linkHoverY: -1
 
                 // positionAt() snaps to the nearest caret, even past the end of a
                 // line, so only count a character the pointer is inside: the one
@@ -2077,16 +2268,23 @@ Item {
                     anchors.fill: parent
                     acceptedButtons: Qt.NoButton
                     hoverEnabled: true
-                    cursorShape: Qt.IBeamCursor
+                    // A rendered link takes a click like a link on a page.
+                    property bool overLink: false
+                    cursorShape: overLink ? Qt.PointingHandCursor : Qt.IBeamCursor
                     onPositionChanged: (mouse) => {
                         editor.linkHoverX = mouse.x;
                         editor.linkHoverY = mouse.y;
                         const pos = editor.linkPositionUnder(mouse.x, mouse.y);
                         const target = pos >= 0 && win.viewMode === "live" ? backend.wikiLinkAt(pos) : "";
                         const url = pos < 0 ? "" : backend.linkUrlAt(pos);
+                        overLink = (target !== "" || url !== "") && win.viewMode === "live" && !editor.readOnly
+                            && editor.text.lastIndexOf("\n", pos - 1) !== editor.text.lastIndexOf("\n", editor.shownCaret - 1);
                         const pdf = (target || url) && win.viewMode === "live"
                             ? win.workspace.pdfLink(target || url, backend.fileUrl, !!target) : null;
-                        editor.hoveredLinkUrl = pdf?.path ? "" : url;
+                        const web = !pdf?.path && /^https?:/i.test(url) && win.hostWindow && win.hostWindow.webLinkCard;
+                        editor.hoveredLinkUrl = pdf?.path || web ? "" : url;
+                        if (web) win.hostWindow.webLinkCard.track(editor, mouse.x, mouse.y, url);
+                        else if (win.hostWindow && win.hostWindow.webLinkCard) win.hostWindow.webLinkCard.leave(editor);
                         if (pdf?.path) {
                             win.hostWindow.pagePreview.track(editor, mouse.x, mouse.y, pdf.path, pdf.page, mouse.modifiers, 600, pdf);
                             return;
@@ -2096,7 +2294,13 @@ Item {
                         if (hit && hit.path) preview.track(editor, mouse.x, mouse.y, hit.path, hit.position, mouse.modifiers, 600);
                         else preview.leave(editor);
                     }
-                    onExited: { editor.hoveredLinkUrl = ""; win.hostWindow.pagePreview.leave(editor); }
+                    onExited: {
+                        editor.linkHoverY = -1;
+                        overLink = false;
+                        editor.hoveredLinkUrl = "";
+                        win.hostWindow.pagePreview.leave(editor);
+                        if (win.hostWindow.webLinkCard) win.hostWindow.webLinkCard.leave(editor);
+                    }
                 }
 
                 // Ctrl+click follows a [[link]] or a web link.
@@ -2113,7 +2317,7 @@ Item {
                         const pdf = win.pdfAt(position);
                         if (pdf) { win.hostWindow.openPdf(pdf); return; }
                         const url = backend.linkUrlAt(position);
-                        if (/^(https?|mailto):/i.test(url))
+                        if (/^(https?|mailto|ftp):/i.test(url))
                             Qt.openUrlExternally(url);
                     }
                 }
@@ -2127,6 +2331,14 @@ Item {
                         const position = editor.positionAt(eventPoint.position.x, eventPoint.position.y);
                         const pdf = win.viewMode === "live" ? win.pdfAt(position) : null;
                         if (pdf) { win.hostWindow.openPdf(pdf); return; }
+                        // A link drawn as a link opens with a plain click, as
+                        // on a page; once its Markdown shows, clicks edit it.
+                        if (tapCount === 1 && editor.pressedRendered && editor.selectionStart === editor.selectionEnd) {
+                            const wiki = backend.wikiLinkAt(position);
+                            if (wiki !== "") { win.openWikiLink(wiki); return; }
+                            const web = backend.linkUrlAt(position);
+                            if (/^(https?|mailto|ftp):/i.test(web)) { Qt.openUrlExternally(web); return; }
+                        }
                         backend.toggleTask(position, true);
                         if (tapCount === 1) editor.clickedPosition = editor.selectionStart === editor.selectionEnd ? editor.cursorPosition : -1;
                     }
@@ -2173,6 +2385,7 @@ Item {
                     yaml.attach(textDocument);
                     if (win.visible) forceActiveFocus();
                     workspace.documentReady(win.tabIndex);
+                    foldRestore.restart();
                 }
             }
         }

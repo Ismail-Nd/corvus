@@ -65,6 +65,7 @@ Item {
             if (!card) continue
             const pos = reading ? renderer.anchorPosition(editor.textDocument, "embed-" + j) : card.modelData.start
             card.y = engine.top(editor.textDocument, pos)
+            card.folded = !reading && engine.hidden(editor.textDocument, pos)
         }
     }
     Repeater {
@@ -75,6 +76,8 @@ Item {
             objectName: embeds.reading ? "readEmbed" : "liveEmbed"
             required property var modelData
             required property int index
+            // Under a folded heading, the picture folds away with its line.
+            property bool folded: false
             readonly property bool board: modelData.board === true
             readonly property var note: {
                 if (board) return {}
@@ -94,7 +97,7 @@ Item {
                     palette: embeds.ui.colors, foreground: embeds.ui.text, background: color, light: embeds.ui.light,
                     accent: embeds.ui.accent, attachments: embeds.host.attachmentsFolder || "attachments" })
             visible: embeds.reading ? embeds.rendered.includes(modelData.marker)
-                : !embeds.pane.searchOpen && (embeds.editor.selectionEnd < modelData.start
+                : !folded && !embeds.pane.searchOpen && (embeds.editor.selectionEnd < modelData.start
                   || embeds.editor.selectionStart > modelData.end)
             width: embeds.width
             height: board ? drawing.height : windowed.y + windowed.height + pad + (clipped ? embeds.ui.pillHeight : 0)

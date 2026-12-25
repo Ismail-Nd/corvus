@@ -37,7 +37,8 @@ Rectangle {
     readonly property var tabs: [
         { id: "links", label: qsTr("Links") },
         { id: "outline", label: qsTr("Outline") },
-        { id: "info", label: qsTr("Info") }
+        { id: "info", label: qsTr("Info") },
+        { id: "graph", label: qsTr("Graph") }
     ]
     property string tab: typeof backend !== "undefined" ? backend.uiState("rightPanelTab", "links") : "links"
     onTabChanged: if (typeof backend !== "undefined") backend.setUiState("rightPanelTab", tab)
@@ -195,7 +196,10 @@ Rectangle {
             if (!back.ok) panel.notify(back.error, null);
         });
     }
+    // A web or mail address, which opens in the browser rather than as a note.
+    function isWebLink(row) { return !row.resolved && !row.wiki && /^(https?|ftp|mailto):/i.test(row.target); }
     function openOutgoing(row) {
+        if (isWebLink(row)) { Qt.openUrlExternally(row.target); return; }
         const target = row.target + (row.anchor !== "" ? "#" + row.anchor : "");
         if (row.resolved && row.anchor !== "" && vaultIndex) {
             const at = vaultIndex.resolveAnchor(target, vaultIndex.currentPath);
@@ -582,9 +586,9 @@ Rectangle {
                                 spacing: ui.s(8)
                                 OutlineIcon {
                                     Layout.preferredWidth: ui.iconSize; Layout.preferredHeight: ui.iconSize
-                                    name: outRow.model.resolved ? "file" : "file-plus"
+                                    name: outRow.model.resolved ? "file" : panel.isWebLink(outRow.model) ? "link" : "file-plus"
                                     color: ui.text
-                                    opacity: outRow.model.resolved ? 0.75 : 0.35
+                                    opacity: outRow.model.resolved || panel.isWebLink(outRow.model) ? 0.75 : 0.35
                                 }
                                 Label {
                                     id: outLabel
@@ -593,12 +597,12 @@ Rectangle {
                                     text: outRow.model.resolved ? outRow.model.title
                                           + (outRow.model.anchor !== "" ? " › " + outRow.model.anchor.replace(/^\^/, "") : "")
                                           : outRow.model.target
-                                    color: outRow.model.resolved ? ui.text : ui.muted
+                                    color: outRow.model.resolved ? ui.text : panel.isWebLink(outRow.model) ? ui.accent : ui.muted
                                     font.family: ui.uiFont; font.pixelSize: ui.small
                                     elide: Text.ElideRight; textFormat: Text.PlainText
                                     // Unresolved: a dashed underline, drawn.
                                     Row {
-                                        visible: !outRow.model.resolved
+                                        visible: !outRow.model.resolved && !panel.isWebLink(outRow.model)
                                         x: 0
                                         y: outLabel.baselineOffset + ui.s(2)
                                         spacing: ui.s(2)
@@ -610,7 +614,7 @@ Rectangle {
                                 }
                                 Label {
                                     visible: !outRow.model.resolved || outRow.model.count > 1
-                                    text: outRow.model.resolved ? "×" + outRow.model.count : qsTr("Create")
+                                    text: outRow.model.resolved ? "×" + outRow.model.count : panel.isWebLink(outRow.model) ? qsTr("Open") : qsTr("Create")
                                     color: ui.faint
                                     font.family: ui.uiFont; font.pixelSize: ui.caption
                                     font.features: ui.tabularNumbers
@@ -625,10 +629,16 @@ Rectangle {
                                 onPositionChanged: mouse => {
                                     if (outRow.model.resolved && panel.pagePreview)
                                         panel.pagePreview.track(outRow, mouse.x, mouse.y, outRow.model.path, 0, mouse.modifiers, 600);
+                                    const card = outRow.Window.window ? outRow.Window.window.webLinkCard : null;
+                                    if (card && panel.isWebLink(outRow.model)) card.track(outRow, mouse.x, mouse.y, outRow.model.target);
                                 }
-                                onExited: if (panel.pagePreview) panel.pagePreview.leave(outRow)
+                                onExited: {
+                                    if (panel.pagePreview) panel.pagePreview.leave(outRow);
+                                    const card = outRow.Window.window ? outRow.Window.window.webLinkCard : null;
+                                    if (card) card.leave(outRow);
+                                }
                             }
-                            ToolTip.visible: outMouse.containsMouse && !outRow.model.resolved
+                            ToolTip.visible: outMouse.containsMouse && !outRow.model.resolved && !panel.isWebLink(outRow.model)
                             ToolTip.delay: 450
                             ToolTip.text: qsTr("%1 doesn't exist yet. Click to create it.").arg(outRow.model.target)
                         }
@@ -966,6 +976,21 @@ Rectangle {
                             onActivated: (url, newTab) => panel.openAt(url, 0, newTab)
                         }
                     }
+                }
+            }
+
+            // ---- Graph: the whole vault, with the open note ringed ----------
+            Loader {
+                id: globalGraphLoader
+                objectName: "graphTab"
+                active: panel.visible && panel.tab === "graph" && !!panel.library
+                sourceComponent: GraphView {
+                    ui: panel.ui
+                    library: panel.library
+                    path: panel.currentPath
+                    local: false
+                    compact: true
+                    onActivated: (url, newTab) => panel.openAt(url, 0, newTab)
                 }
             }
         }

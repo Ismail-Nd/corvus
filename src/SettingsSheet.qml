@@ -33,6 +33,7 @@ Popup {
         { id: "appearance", title: qsTr("Appearance") },
         { id: "daily", title: qsTr("Daily & templates") },
         { id: "hotkeys", title: qsTr("Hotkeys") },
+        { id: "sync", title: qsTr("Sync") },
         { id: "about", title: qsTr("About") }
     ]
     readonly property int pageIndex: Math.max(0, pages.findIndex(function(p) { return p.id === page; }))
@@ -351,7 +352,7 @@ Popup {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 sourceComponent: ({ editor: editorPage, files: filesPage, appearance: appearancePage,
-                                    daily: dailyPage, hotkeys: hotkeysPage, about: aboutPage })[sheet.page] || editorPage
+                                    daily: dailyPage, hotkeys: hotkeysPage, sync: syncPage, about: aboutPage })[sheet.page] || editorPage
             }
         }
     }
@@ -671,6 +672,14 @@ Popup {
             y: 1
             spacing: 0
         }
+    }
+
+    component SyncText: Text {
+        color: sheet.ui.muted
+        font.family: sheet.ui.uiFont
+        font.pixelSize: sheet.ui.small
+        wrapMode: Text.Wrap
+        Layout.fillWidth: true
     }
 
     component GroupTitle: Text {
@@ -1396,6 +1405,294 @@ Popup {
     function keyParts(sequence) {
         const parts = sequence.endsWith("++") ? sequence.slice(0, -2).split("+").concat(["+"]) : sequence.split("+");
         return parts.map(function(p) { return p === "Meta" ? "Super" : p; });
+    }
+
+    // ---- Sync ---------------------------------------------------------------------
+    // The vault as a private GitHub repository: backed up as you write and
+    // brought back on any other computer.
+    Component {
+        id: syncPage
+        PageColumn {
+            id: syncColumn
+            readonly property var sync: sheet.host ? sheet.host.vaultSync : null
+            readonly property bool on: !!sync && sync.enabled
+            property bool restoring: false
+            property string chosenRepo: ""
+            Component.onCompleted: if (sync) sync.refreshAccount()
+            function when(date) {
+                if (!date || isNaN(date.getTime())) return qsTr("never");
+                const seconds = Math.round((Date.now() - date.getTime()) / 1000);
+                if (seconds < 60) return qsTr("just now");
+                if (seconds < 3600) return qsTr("%n min ago", "", Math.round(seconds / 60));
+                if (seconds < 86400) return qsTr("%n h ago", "", Math.round(seconds / 3600));
+                return Qt.formatDateTime(date, "d MMM yyyy, HH:mm");
+            }
+
+            // Status card
+            Rectangle {
+                objectName: "syncStatus"
+                Layout.fillWidth: true
+                Layout.topMargin: sheet.ui.gap8
+                Layout.bottomMargin: sheet.ui.gap8
+                implicitHeight: statusColumn.implicitHeight + sheet.ui.gap24
+                radius: sheet.ui.islandRadius
+                color: sheet.ui.stripe
+                border.color: sheet.ui.outline
+                ColumnLayout {
+                    id: statusColumn
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.margins: sheet.ui.gap12
+                    spacing: sheet.ui.gap6
+                    RowLayout {
+                        spacing: sheet.ui.gap8
+                        Rectangle {
+                            width: sheet.ui.s(9); height: width; radius: width / 2
+                            color: !syncColumn.sync || syncColumn.sync.state === "off" ? sheet.ui.faint
+                                 : syncColumn.sync.state === "error" ? sheet.ui.danger
+                                 : syncColumn.sync.state === "offline" || syncColumn.sync.state === "pending" ? "#d8a23a"
+                                 : sheet.ui.accent
+                            SequentialAnimation on opacity {
+                                running: !!syncColumn.sync && syncColumn.sync.busy
+                                loops: Animation.Infinite
+                                alwaysRunToEnd: true
+                                NumberAnimation { to: 0.3; duration: 500 }
+                                NumberAnimation { to: 1; duration: 500 }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: !syncColumn.sync ? qsTr("Sync is not available")
+                                : !syncColumn.on ? qsTr("This vault is only on this computer")
+                                : syncColumn.sync.state === "syncing" ? qsTr("Syncing…")
+                                : syncColumn.sync.state === "offline" ? qsTr("Offline")
+                                : syncColumn.sync.state === "error" ? qsTr("Sync needs attention")
+                                : syncColumn.sync.state === "pending" ? qsTr("Changes waiting")
+                                : qsTr("Backed up")
+                            color: sheet.ui.text
+                            font.family: sheet.ui.uiFont
+                            font.pixelSize: sheet.ui.body
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+                        DialogButton {
+                            ui: sheet.ui
+                            visible: syncColumn.on
+                            objectName: "syncNow"
+                            text: qsTr("Sync now")
+                            enabled: !syncColumn.sync.busy
+                            onClicked: syncColumn.sync.syncNow()
+                        }
+                    }
+                    SyncText {
+                        visible: text !== ""
+                        text: !syncColumn.sync ? "" : syncColumn.sync.message !== "" ? syncColumn.sync.message
+                            : syncColumn.on ? qsTr("Last synced %1 · %2").arg(syncColumn.when(syncColumn.sync.lastSync)).arg(syncColumn.sync.remoteUrl.replace(/^https:\/\/github.com\//, "").replace(/\.git$/, ""))
+                            : qsTr("Back it up to a private GitHub repository and every note, picture, board and setting follows you to your other computers.")
+                    }
+                }
+            }
+
+            SettingsRow {
+                ui: sheet.ui
+                label: qsTr("GitHub account")
+                description: !syncColumn.sync ? "" : !syncColumn.sync.gitInstalled ? qsTr("Install git to use sync.")
+                    : !syncColumn.sync.ghInstalled ? qsTr("Install the GitHub CLI (github-cli) to sign in.")
+                    : syncColumn.sync.deviceCode !== "" ? qsTr("Enter %1 on the GitHub page that just opened.").arg(syncColumn.sync.deviceCode)
+                    : syncColumn.sync.account !== "" ? qsTr("Signed in as %1").arg(syncColumn.sync.account)
+                    : qsTr("Not signed in")
+                DialogButton {
+                    ui: sheet.ui
+                    objectName: "syncSignIn"
+                    visible: !!syncColumn.sync && syncColumn.sync.ghInstalled && syncColumn.sync.account === ""
+                    primary: true
+                    text: syncColumn.sync && syncColumn.sync.deviceCode !== "" ? syncColumn.sync.deviceCode : qsTr("Sign in…")
+                    onClicked: syncColumn.sync.signIn()
+                }
+            }
+
+            // ---- Not synced yet: create or connect ------------------------------
+            GroupTitle { visible: !syncColumn.on; text: qsTr("Back up this vault") }
+            SettingsRow {
+                visible: !syncColumn.on
+                ui: sheet.ui
+                label: qsTr("Repository name")
+                description: qsTr("Created on your GitHub account.")
+                SettingsField {
+                    id: repoName
+                    objectName: "syncRepoName"
+                    ui: sheet.ui
+                    implicitWidth: sheet.ui.s(200)
+                    text: syncColumn.sync ? syncColumn.sync.suggestedName() : ""
+                    placeholder: qsTr("notes-vault")
+                }
+            }
+            SettingsRow {
+                visible: !syncColumn.on
+                ui: sheet.ui
+                label: qsTr("Private")
+                description: qsTr("Only you can see a private repository.")
+                SettingsSwitch { id: repoPrivate; ui: sheet.ui; checked: true; onToggled: checked => repoPrivate.checked = checked }
+            }
+            RowLayout {
+                visible: !syncColumn.on
+                Layout.fillWidth: true
+                Layout.topMargin: sheet.ui.gap8
+                Layout.bottomMargin: sheet.ui.gap8
+                Item { Layout.fillWidth: true }
+                DialogButton {
+                    ui: sheet.ui
+                    objectName: "syncCreate"
+                    primary: true
+                    enabled: !!syncColumn.sync && syncColumn.sync.account !== "" && !syncColumn.sync.busy && !!sheet.host.library && sheet.host.library.rootPath !== ""
+                    text: repoPrivate.checked ? qsTr("Create private repository") : qsTr("Create public repository")
+                    onClicked: syncColumn.sync.connectNew(repoName.currentText, repoPrivate.checked)
+                }
+            }
+            SettingsRow {
+                visible: !syncColumn.on
+                ui: sheet.ui
+                label: qsTr("Or use an existing repository")
+                description: qsTr("owner/name or a git URL. What's there is merged with this vault.")
+                SettingsField {
+                    objectName: "syncExisting"
+                    ui: sheet.ui
+                    implicitWidth: sheet.ui.s(200)
+                    placeholder: qsTr("you/notes")
+                    onCommitted: text => { if (text.trim() !== "") syncColumn.sync.connectExisting(text) }
+                }
+            }
+
+            // ---- Synced: how often, history -------------------------------------
+            GroupTitle { visible: syncColumn.on; text: qsTr("Automatic sync") }
+            SettingsRow {
+                visible: syncColumn.on
+                ui: sheet.ui
+                label: qsTr("Save a version after")
+                description: qsTr("How long writing pauses before a version is saved and sent.")
+                SettingsSegmented {
+                    ui: sheet.ui
+                    value: syncColumn.sync ? String(syncColumn.sync.commitDelay) : "60"
+                    options: [{ value: "30", label: qsTr("30 s") }, { value: "60", label: qsTr("1 min") },
+                              { value: "300", label: qsTr("5 min") }, { value: "900", label: qsTr("15 min") }]
+                    onPicked: v => syncColumn.sync.commitDelay = Number(v)
+                }
+            }
+            SettingsRow {
+                visible: syncColumn.on
+                ui: sheet.ui
+                label: qsTr("Check for changes every")
+                description: qsTr("Brings in what you wrote on other computers.")
+                SettingsSegmented {
+                    ui: sheet.ui
+                    value: syncColumn.sync ? String(syncColumn.sync.pushMinutes) : "5"
+                    options: [{ value: "1", label: qsTr("1 min") }, { value: "5", label: qsTr("5 min") },
+                              { value: "15", label: qsTr("15 min") }, { value: "60", label: qsTr("1 h") }]
+                    onPicked: v => syncColumn.sync.pushMinutes = Number(v)
+                }
+            }
+            SettingsRow {
+                visible: syncColumn.on
+                ui: sheet.ui
+                label: qsTr("Sync settings too")
+                description: qsTr("Theme, fonts, text size, graph and editor preferences.")
+                SettingsSwitch {
+                    ui: sheet.ui
+                    checked: !!syncColumn.sync && syncColumn.sync.syncSettings
+                    onToggled: checked => syncColumn.sync.syncSettings = checked
+                }
+            }
+            RowLayout {
+                visible: syncColumn.on
+                Layout.fillWidth: true
+                Layout.topMargin: sheet.ui.gap8
+                spacing: sheet.ui.gap8
+                DialogButton { ui: sheet.ui; text: qsTr("Open on GitHub"); onClicked: syncColumn.sync.openOnGitHub() }
+                Item { Layout.fillWidth: true }
+                DialogButton { ui: sheet.ui; danger: true; objectName: "syncOff"; text: qsTr("Turn off sync"); onClicked: syncColumn.sync.disconnectVault() }
+            }
+            GroupTitle { visible: syncColumn.on && !!syncColumn.sync && syncColumn.sync.history.length > 0; text: qsTr("Recent versions") }
+            Repeater {
+                model: syncColumn.on && syncColumn.sync ? syncColumn.sync.history.slice(0, 8) : []
+                delegate: RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: sheet.ui.rowHeight
+                    spacing: sheet.ui.gap8
+                    OutlineIcon { Layout.preferredWidth: sheet.ui.smallIconSize; Layout.preferredHeight: width; name: "clock"; color: sheet.ui.faint }
+                    Text {
+                        Layout.fillWidth: true
+                        text: modelData.subject
+                        color: sheet.ui.text
+                        font.family: sheet.ui.uiFont
+                        font.pixelSize: sheet.ui.small
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        text: syncColumn.when(modelData.when)
+                        color: sheet.ui.muted
+                        font.family: sheet.ui.uiFont
+                        font.pixelSize: sheet.ui.caption
+                    }
+                }
+            }
+
+            // ---- New computer ---------------------------------------------------
+            GroupTitle { text: qsTr("Set up on a new computer") }
+            SettingsRow {
+                ui: sheet.ui
+                label: qsTr("Restore a vault")
+                description: qsTr("Download a vault you backed up and open it here, with its settings.")
+                DialogButton {
+                    ui: sheet.ui
+                    objectName: "syncFindVaults"
+                    enabled: !!syncColumn.sync && syncColumn.sync.account !== ""
+                    text: syncColumn.restoring ? qsTr("Hide") : qsTr("Find my vaults")
+                    onClicked: { syncColumn.restoring = !syncColumn.restoring; if (syncColumn.restoring) syncColumn.sync.listRepos(); }
+                }
+            }
+            Repeater {
+                model: syncColumn.restoring && syncColumn.sync ? syncColumn.sync.repos.slice(0, 30) : []
+                delegate: Rectangle {
+                    id: repoRow
+                    required property var modelData
+                    readonly property bool chosen: syncColumn.chosenRepo === modelData.name
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: sheet.ui.rowHeight + sheet.ui.gap8
+                    radius: sheet.ui.radiusSmall
+                    color: chosen ? sheet.ui.selected : repoMouse.containsMouse ? sheet.ui.hover : "transparent"
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: sheet.ui.gap8; anchors.rightMargin: sheet.ui.gap8
+                        spacing: sheet.ui.gap8
+                        OutlineIcon { Layout.preferredWidth: sheet.ui.smallIconSize; Layout.preferredHeight: width; name: repoRow.modelData.private ? "lock" : "folder"; color: repoRow.modelData.vault ? sheet.ui.accent : sheet.ui.muted }
+                        Text { Layout.fillWidth: true; text: repoRow.modelData.name; color: sheet.ui.text; font.family: sheet.ui.uiFont; font.pixelSize: sheet.ui.small; elide: Text.ElideRight }
+                        Text { visible: repoRow.modelData.vault; text: qsTr("Corvus vault"); color: sheet.ui.accent; font.family: sheet.ui.uiFont; font.pixelSize: sheet.ui.caption }
+                    }
+                    MouseArea { id: repoMouse; anchors.fill: parent; hoverEnabled: true; onClicked: syncColumn.chosenRepo = repoRow.modelData.name }
+                }
+            }
+            SyncText {
+                visible: syncColumn.restoring && syncColumn.chosenRepo !== ""
+                Layout.topMargin: sheet.ui.gap8
+                text: qsTr("It will be downloaded to %1 and opened.").arg(syncColumn.sync ? syncColumn.sync.defaultRestoreFolder(syncColumn.chosenRepo) : "")
+            }
+            RowLayout {
+                visible: syncColumn.restoring && syncColumn.chosenRepo !== ""
+                Layout.fillWidth: true
+                Layout.topMargin: sheet.ui.gap8
+                Layout.bottomMargin: sheet.ui.gap16
+                Item { Layout.fillWidth: true }
+                DialogButton {
+                    ui: sheet.ui
+                    primary: true
+                    objectName: "syncRestore"
+                    enabled: !syncColumn.sync.busy
+                    text: qsTr("Restore vault")
+                    onClicked: syncColumn.sync.restore(syncColumn.chosenRepo, syncColumn.sync.defaultRestoreFolder(syncColumn.chosenRepo))
+                }
+            }
+        }
     }
 
     // ---- About -------------------------------------------------------------------

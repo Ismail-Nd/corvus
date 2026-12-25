@@ -10,6 +10,8 @@ Rectangle {
     required property string path
     property bool local: false
     property bool expanded: false
+    // The vault graph inside the narrow right panel: same controls, tighter.
+    property bool compact: false
     property string section: "filters"
     readonly property bool keyboardInside: graph.activeFocus
     function focusGraph(reason) { graph.forceActiveFocus(reason === undefined ? Qt.OtherFocusReason : reason) }
@@ -34,8 +36,53 @@ Rectangle {
         return filters
     }
     signal activated(url target, bool newTab)
+
+    // The controls are kept between sessions, one set for the full graph and
+    // one for the small graphs in the right panel.
+    readonly property string storeKey: local ? "graphLocalSettings" : "graphSettings"
+    property bool restoring: true
+    function settingsSnapshot() {
+        const rows = []
+        for (let i = 0; i < groups.count; ++i) rows.push({ query: groups.get(i).query, shade: groups.get(i).shade })
+        return {
+            tags: tags.checked, attachments: attachments.checked, orphans: orphans.checked, existing: existing.checked,
+            arrows: arrows.checked, fade: fade.value, diameter: diameter.value, thickness: thickness.value,
+            gravity: gravity.value, repel: repel.value, spring: spring.value, distance: distance.value,
+            depth: depth.value, query: search.text, section: view.section, groups: rows
+        }
+    }
+    function restoreSettings() {
+        let saved = {}
+        try { saved = JSON.parse(typeof backend !== "undefined" ? backend.uiState(storeKey, "{}") : "{}") || {} } catch (e) { saved = {} }
+        const flag = (key, item) => { if (typeof saved[key] === "boolean") item.checked = saved[key] }
+        const num = (key, item) => { if (typeof saved[key] === "number") item.value = saved[key] }
+        flag("tags", tags); flag("attachments", attachments); flag("orphans", orphans); flag("existing", existing); flag("arrows", arrows)
+        num("fade", fade); num("diameter", diameter); num("thickness", thickness)
+        num("gravity", gravity); num("repel", repel); num("spring", spring); num("distance", distance); num("depth", depth)
+        if (typeof saved.query === "string") search.text = saved.query
+        if (typeof saved.section === "string") view.section = saved.section
+        if (Array.isArray(saved.groups))
+            for (const row of saved.groups) groups.append({ query: String(row.query || ""), shade: Number(row.shade) || 0 })
+        restoring = false
+    }
+    function saveSettingsSoon() { if (!restoring) saveTimer.restart() }
+    Timer {
+        id: saveTimer
+        interval: 400
+        onTriggered: if (typeof backend !== "undefined") backend.setUiState(view.storeKey, JSON.stringify(view.settingsSnapshot()))
+    }
+    Component.onCompleted: restoreSettings()
+    Component.onDestruction: if (!restoring && saveTimer.running && typeof backend !== "undefined")
+                                 backend.setUiState(view.storeKey, JSON.stringify(view.settingsSnapshot()))
+    Connections {
+        target: groups
+        function onCountChanged() { view.saveSettingsSoon() }
+        function onDataChanged() { view.saveSettingsSoon() }
+    }
+    onSectionChanged: saveSettingsSoon()
+
     color: local ? ui.stripe : ui.page
-    radius: ui.islandRadius
+    radius: compact ? 0 : ui.islandRadius
     clip: true
 
     GraphItem {
@@ -118,6 +165,7 @@ Rectangle {
         id: toggle
         required property string label
         property bool checked: false
+        onCheckedChanged: view.saveSettingsSoon()
         width: parent.width
         height: view.ui.rowHeight
         Caption { Layout.leftMargin: view.ui.gap8; Layout.fillWidth: true; text: toggle.label }
@@ -136,6 +184,7 @@ Rectangle {
         property alias from: slider.from
         property alias to: slider.to
         property alias step: slider.stepSize
+        onValueChanged: view.saveSettingsSoon()
         width: parent.width
         height: view.ui.rowHeight
         Caption { Layout.leftMargin: view.ui.gap8; text: setting.label; Layout.preferredWidth: parent.width * 0.43 }
@@ -176,7 +225,7 @@ Rectangle {
     // The keys, for as long as they are what moves through the graph.
     Rectangle {
         objectName: "graphKeys"
-        visible: !view.local && !!graph.selection.key && x + width < zoomIsland.x
+        visible: !view.local && !view.compact && !!graph.selection.key && x + width < zoomIsland.x
         x: view.ui.gap16
         anchors.verticalCenter: zoomIsland.verticalCenter
         width: keys.implicitWidth + view.ui.gap24
@@ -206,10 +255,10 @@ Rectangle {
         color: ui.floating
         border.color: ui.outline
         shadow: null
-        anchors.margins: ui.gap16
+        anchors.margins: view.compact ? ui.gap8 : ui.gap16
         anchors.left: parent.left
         anchors.top: parent.top
-        width: view.expanded ? Math.min(ui.s(240), view.width - 2 * ui.gap16) : header.implicitWidth + ui.gap16
+        width: view.expanded ? Math.min(ui.s(240), view.width - 2 * anchors.margins) : header.implicitWidth + ui.gap16
         height: header.height + ui.gap16 + (view.expanded ? body.height + ui.gap8 : 0)
         radius: view.expanded ? ui.islandRadius : height / 2
         MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: wheel => wheel.accepted = true }
@@ -279,6 +328,7 @@ Rectangle {
                         radius: height / 2
                         border.color: search.activeFocus ? view.ui.accent : view.ui.outline
                     }
+                    onTextChanged: view.saveSettingsSoon()
                     Keys.onEscapePressed: { view.expanded = false; graph.forceActiveFocus() }
                 }
                 Caption { visible: !!graph.error; text: graph.error; width: parent.width; color: view.ui.danger }
@@ -286,7 +336,7 @@ Rectangle {
                 Column {
                     visible: view.section === "filters"
                     width: parent.width
-                    Toggle { id: tags; label: qsTr("Tags") }
+                    Toggle { id: tags; label: qsTr("Tags"); checked: true }
                     Toggle { id: attachments; label: qsTr("Attachments") }
                     Toggle { id: orphans; label: qsTr("Orphans"); checked: true }
                     Toggle { id: existing; label: qsTr("Existing files only"); checked: true }
@@ -364,7 +414,7 @@ Rectangle {
         visible: !view.local
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.margins: ui.gap16
+        anchors.margins: view.compact ? ui.gap8 : ui.gap16
         ui: view.ui
         color: ui.floating
         shadow: ui.shadowDock

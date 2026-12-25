@@ -52,6 +52,10 @@ public:
     // to style content and hide markers, and Backend to find what the caret
     // sits in.
     static QList<InlineMarkup> inlineMarkup(const QString &text);
+    // Web addresses written out in prose (https://…, www.…, <https://…>),
+    // outside code and outside [text](url) links: start, length and the URL.
+    struct BareUrl { int start; int length; QString url; };
+    static QList<BareUrl> bareUrls(const QString &text);
     static QString linkUrlAt(const QString &text, int position);
     // The target of the [[wiki link]] at or against position, without its
     // alias; empty when there is none.

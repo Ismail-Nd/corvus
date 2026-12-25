@@ -479,16 +479,62 @@ QString MarkdownRenderer::dropData(const QString &root, const QString &folder, c
     return saveImage(root, folder, QImage::fromData(data));
 }
 
-QString MarkdownRenderer::saveImage(const QString &root, const QString &folder, const QImage &image) {
-    const auto fail = [&] { emit attachmentError(); return QString(); };
-    if (root.isEmpty() || !QFileInfo(root).isDir() || image.isNull() || QDir::isAbsolutePath(folder))
-        return fail();
-    QDir dir(root);
+bool MarkdownRenderer::attachmentsDir(const QString &root, const QString &folder, QDir &dir) const {
+    if (root.isEmpty() || !QFileInfo(root).isDir() || QDir::isAbsolutePath(folder))
+        return false;
+    dir = QDir(root);
     for (const auto &part : folder.split('/', Qt::SkipEmptyParts)) {
         if (part == ".." || QFileInfo(dir.filePath(part)).isSymLink()
             || (!dir.exists(part) && !dir.mkdir(part)) || !dir.cd(part)
-            || !NoteIndex::inside(root, dir.canonicalPath())) return fail();
+            || !NoteIndex::inside(root, dir.canonicalPath())) return false;
     }
+    return true;
+}
+
+QString MarkdownRenderer::importImageFile(const QString &root, const QString &folder, const QUrl &url) {
+    const auto fail = [&] { emit attachmentError(); return QString(); };
+    if (!url.isLocalFile()) return fail();
+    const QFileInfo info(url.toLocalFile());
+    if (!info.isFile()) return fail();
+    static const QStringList pictures{"png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "tif", "tiff"};
+    const QString suffix = info.suffix().toLower();
+    if (!pictures.contains(suffix) && !QImageReader(info.filePath()).canRead()) return {};
+    const QString source = info.canonicalFilePath();
+    if (!root.isEmpty() && NoteIndex::inside(root, source))
+        return "![[" + QDir(QFileInfo(root).canonicalFilePath()).relativeFilePath(source) + "]]";
+    QDir dir;
+    if (!attachmentsDir(root, folder, dir)) return fail();
+    // The picture keeps its name; a different picture of that name gets a
+    // number, and the very same file is not copied twice.
+    QString base = info.completeBaseName().simplified();
+    static const QRegularExpression unsafe(QStringLiteral(R"([\\/:*?"<>|\[\]#^]+)"));
+    base.replace(unsafe, QStringLiteral("-"));
+    if (base.isEmpty()) base = QStringLiteral("image");
+    const QString ext = suffix.isEmpty() ? QStringLiteral("png") : suffix;
+    QByteArray original;
+    for (int n = 1; n < 1000; ++n) {
+        const QString name = n == 1 ? base + "." + ext : QStringLiteral("%1 %2.%3").arg(base).arg(n).arg(ext);
+        const QString target = dir.filePath(name);
+        if (QFileInfo::exists(target)) {
+            QFile a(source), b(target);
+            if (QFileInfo(target).size() == info.size() && a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly)) {
+                if (original.isNull()) original = a.readAll();
+                if (b.readAll() == original) return "![[" + name + "]]";
+            }
+            continue;
+        }
+        if (!QFile::copy(source, target)) return fail();
+        QFile::setPermissions(target, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
+        return "![[" + name + "]]";
+    }
+    return fail();
+}
+
+QString MarkdownRenderer::saveImage(const QString &root, const QString &folder, const QImage &image) {
+    const auto fail = [&] { emit attachmentError(); return QString(); };
+    if (image.isNull()) return fail();
+    QDir dir;
+    if (!attachmentsDir(root, folder, dir)) return fail();
     const QString name = "image-" + QUuid::createUuid().toString(QUuid::Id128) + ".png";
     QSaveFile file(dir.filePath(name));
     file.setDirectWriteFallback(false);

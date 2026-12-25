@@ -614,6 +614,10 @@ void MarkdownHighlighter::highlightInline(const QString &text) {
         }
     }
 
+    for (const BareUrl &bare : bareUrls(text))
+        for (int i = bare.start; i < bare.start + bare.length; ++i)
+            mergeFormat(i, m_linkFormat);
+
     if (text.contains(QLatin1Char('#'))) {
         static const QRegularExpression tags(QStringLiteral(R"((?<!\S)#[\p{L}\p{N}_/-]+)"));
         auto matches = tags.globalMatch(text);
@@ -845,9 +849,43 @@ QString MarkdownHighlighter::wikiTargetAt(const QString &text, int position) {
     return {};
 }
 
+QList<MarkdownHighlighter::BareUrl> MarkdownHighlighter::bareUrls(const QString &text) {
+    QList<BareUrl> urls;
+    if (!text.contains(QLatin1String("://")) && !text.contains(QLatin1String("www."), Qt::CaseInsensitive))
+        return urls;
+    static const QRegularExpression urlRe(QStringLiteral(
+        R"re((?<![\w@/.\]\(])(?:<((?:https?|ftp)://[^\s<>]+)>|((?:https?://|ftp://|www\.)[^\s<>()\[\]]*[^\s<>()\[\].,;:!?'"*_~])))re"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QList<Span> code = codeSpans(text);
+    QList<Span> links;
+    for (const InlineMarkup &item : inlineMarkup(text))
+        if (item.kind == InlineKind::Link || item.kind == InlineKind::WikiLink)
+            links.append({item.markers[0].start, item.markers[1].start + item.markers[1].length - item.markers[0].start});
+    const auto inside = [](const QList<Span> &spans, int start, int end) {
+        return std::any_of(spans.begin(), spans.end(), [&](const Span &s) {
+            return start < s.start + s.length && s.start < end;
+        });
+    };
+    auto matches = urlRe.globalMatch(text);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        const int start = int(match.capturedStart()), end = int(match.capturedEnd());
+        if (inside(code, start, end) || inside(links, start, end))
+            continue;
+        QString url = match.captured(1).isEmpty() ? match.captured(2) : match.captured(1);
+        if (url.startsWith(QLatin1String("www."), Qt::CaseInsensitive))
+            url.prepend(QStringLiteral("https://"));
+        urls.append({start, end - start, url});
+    }
+    return urls;
+}
+
 QString MarkdownHighlighter::linkUrlAt(const QString &text, int position) {
     if (position < 0 || position >= text.length())
         return {};
+    for (const BareUrl &bare : bareUrls(text))
+        if (position >= bare.start && position < bare.start + bare.length)
+            return bare.url;
 
     const QList<InlineMarkup> markup = inlineMarkup(text);
     for (const InlineMarkup &item : markup) {
