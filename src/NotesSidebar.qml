@@ -149,6 +149,17 @@ Rectangle {
         else if (id === "bookmarks" && viewMount.item) viewMount.item.focusList();
         else scroller.forceActiveFocus();
     }
+    // A #tag clicked in a note: every note with it, in Search, folded.
+    function searchTag(tag) {
+        const query = "tag:#" + tag.replace(/^#/, "");
+        restoreSearch({ query: query });
+        Qt.callLater(() => {
+            if (viewMount.item && viewMount.item.collapseNextResults !== undefined) {
+                viewMount.item.collapseNextResults = true;
+                if (viewMount.item.groups.length) viewMount.item.setAllCollapsed(true);
+            }
+        });
+    }
     function restoreSearch(mark) {
         // SearchView restores its field and toggles from the index on load.
         if (typeof vault !== "undefined") {

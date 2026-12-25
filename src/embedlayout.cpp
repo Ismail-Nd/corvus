@@ -7,6 +7,7 @@
 #include <QFontMetricsF>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <algorithm>
 
 QVariantMap EmbedLayout::scan(const QString &source, bool reading) const {
     QVariantList cards;
@@ -30,6 +31,37 @@ QVariantMap EmbedLayout::scan(const QString &source, bool reading) const {
                                  {"anchor", link.anchor}, {"marker", marker}, {"board", board}};
             // Keep all following source offsets intact (tasks, folds, jumps).
             if (reading) masked.replace(link.start, link.length, marker.leftJustified(link.length));
+        }
+    }
+    // A line that is only a YouTube link, bare or as ![](…), shows the video.
+    if (source.contains(QLatin1String("youtu"))) {
+        static const QRegularExpression video(QStringLiteral(
+            R"re(^[ \t]*(?:!\[[^\]\n]*\]\()?<?(https?://(?:www\.|m\.|music\.)?(?:youtube\.com/(?:watch\?[^\s)>]*?v=|shorts/|embed/|live/)|youtu\.be/)([\w-]{11})[^\s)>]*)>?\)?[ \t]*$)re"),
+            QRegularExpression::MultilineOption | QRegularExpression::CaseInsensitiveOption);
+        // Fenced code stays literal: note where each fence starts and ends.
+        QList<QPair<int, int>> fences;
+        static const QRegularExpression fenceRe(QStringLiteral(R"(^ {0,3}(`{3,}|~{3,}))"), QRegularExpression::MultilineOption);
+        int open = -1;
+        QString opener;
+        for (auto it = fenceRe.globalMatch(source); it.hasNext();) {
+            const auto fence = it.next();
+            if (open < 0) { open = int(fence.capturedStart()); opener = fence.captured(1); }
+            else if (fence.captured(1).startsWith(opener.left(3)) && fence.captured(1).size() >= opener.size()) {
+                fences.append({open, int(fence.capturedEnd())});
+                open = -1;
+            }
+        }
+        if (open >= 0) fences.append({open, int(source.size())});
+        auto matches = video.globalMatch(source);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            const int start = int(match.capturedStart()), end = int(match.capturedEnd());
+            if (std::any_of(fences.begin(), fences.end(), [&](const auto &span) { return start >= span.first && start < span.second; }))
+                continue;
+            const QString marker = u'\ue110' + QString::number(cards.size(), 36) + u'\ue111';
+            cards << QVariantMap{{"start", start}, {"end", end}, {"target", match.captured(1)}, {"anchor", QString()},
+                                 {"marker", marker}, {"board", false}, {"video", match.captured(2)}};
+            if (reading) masked.replace(start, end - start, marker.leftJustified(end - start));
         }
     }
     return {{"cards", cards}, {"source", masked}};
@@ -159,7 +191,7 @@ bool EmbedLayout::space(QObject *document, const QVariantList &cards) {
     for (const auto &card : cards) {
         const auto item = card.toMap();
         auto block = doc->findBlock(item["start"].toInt());
-        if (!block.isValid() || !block.text().trimmed().startsWith("![[")) continue;
+        if (!block.isValid() || (!block.text().trimmed().startsWith("![[") && item["video"].toString().isEmpty())) continue;
         spaced.removeAll(block);
         setHeight(block, item["height"].toInt());
     }

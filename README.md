@@ -10,9 +10,14 @@ The window has three zones, all following the Omarchy theme (light or dark), its
 
 - **The notes sidebar** (`Ctrl+\` hides it): the notes folder's name, a search view that searches every note's text with operators (`Ctrl+Shift+F`), then **Recent**, **Pinned**, the **Folders** tree and **Tags**, each folding under its heading. Picking a tag narrows the list to its notes. Drag a note onto a folder to move it, or onto the folder's name at the top to move it back to the top level. Right-click a note to pin, rename (links to it are updated) or move it to the trash. The calendar button opens today's note (`Ctrl+Shift+D`), from `Templates/Daily.md` when there is one.
 - **The editor**: open notes as thin tabs, a centered column of about 70 characters, Markdown styled as you type, and a thin status bar with where the note lives, its word count and reading time. A quiet formatting bar sits above the text. Markers recede as in a live preview: a heading's `#`s show only on the caret's line, and `**`, `_`, backticks, link addresses and a wiki link's brackets only where the caret is, while the file keeps every byte as written.
-- **Links and inserts**: typing `[[` lists your notes as you type; `Enter` writes `[[Note title]]`, and a name no note has yet becomes a link drawn dashed until the note exists. `Ctrl+click` or `Ctrl+Enter` on a link opens its note, asking before creating a missing one. Typing `/` at the start of a line or after a space opens an insert menu (headings, task, bullet and numbered lists, quote, code block, table, divider, link, image, date and time) that filters as you type; `Esc` leaves the `/` as typed. Click a task's `[ ]`, or press `Ctrl+Enter` on its line, to tick it.
+- **Links and inserts**: typing `[[` lists your notes as you type; `Enter` writes `[[Note title]]`, and a name no note has yet becomes a link drawn dashed until the note exists. Click a rendered link to open it (`Ctrl+click` or `Ctrl+Enter` while the caret is on it): wiki links open their note, asking before creating a missing one, and web addresses, bare or in `[text](url)`, open in the browser. Resting the pointer on a web link shows a preview card with the page's title, description and picture. Clicking a `#tag` searches for it, with the results folded. `![[Note]]` or `![[Note#Heading]]` (also **/ Embed note or section**) shows that note or section inside this one, and a YouTube link on a line of its own becomes a video card. Typing `/` at the start of a line or after a space opens an insert menu (headings, task, bullet and numbered lists, quote, code block, table, divider, link, image, date and time) that filters as you type; `Esc` leaves the `/` as typed. Click a task's `[ ]`, or press `Ctrl+Enter` on its line, to tick it.
 - **Boards**: `/board` puts a drawing board in the note. Draw freehand or highlight, add shapes, sticky notes, text, pictures (paste or drop) and cards that open other notes. Hover a shape and click a dot beside it for a connected one, or drag the dot for an arrow; arrows follow their shapes, bend, and take labels. A small bar by the selection has colour, line style, grouping and lining up; `?` on a board lists its keys. Rename a note and its cards follow, when links are set to update. Each board is an ordinary picture, `Name.board.svg`, in the attachments folder, so other programs can show it.
-- **The inspector** (`Ctrl+Shift+I`): the note's outline (click a heading to go there), its backlinks, and words, characters, reading time and location.
+- **The inspector** (`Ctrl+Shift+I`): the note's outline (click a heading to go there), its backlinks, a **Graph** tab with the whole vault's graph, and words, characters, reading time and location.
+- **Headings fold**: click the chevron beside a heading (or `Ctrl+Shift+[`) to fold its section; `Ctrl+Shift+]` unfolds everything. Folds are remembered per note, and moving the caret into a folded section opens it. The link button beside the chevron copies `[[Note#Heading]]`.
+- **Tables**: **/ Table** opens a grid; pick the size and the table is written with its first header cell selected. `Tab` moves to the next cell, `Enter` in the last row adds a row, and the pill above a table adds or removes rows and columns and sets alignment. Pasting cells from a spreadsheet makes a table.
+- **Pictures and files**: drop them on the note, paste them, or use **/ Image**. They are copied into the attachments folder (files already in the vault are linked where they are) and written as `![[picture.png]]` or `[[file.pdf]]`. Hold `Shift` while dropping to open the file beside the note instead.
+- **Bookmarks**: the bookmark button at the right of the tab bar pins the open note; pinned notes are listed under **Bookmarks** in the sidebar.
+- **Graph**: tags are coloured, one colour per top-level tag, and the graph's filters, forces and groups are kept between sessions.
 
 - **Tab groups**: right-click a tab for **New group…**, then name it and pick a colour. Click a group's name to fold it, double-click to rename it, and drag a tab onto a group to add it. Hold **Ctrl** and click tabs, files in the sidebar, or cards in the note list to select several in one place. Click again with Ctrl to deselect. Drag any selected item onto the group name or one of its tabs. Grouping leaves the files in their folders.
 - **Split panes** — Drag a tab or file toward the left, right, top or bottom of the editor. Release when the half you want lights up. Dragging a file opens a second view. Dragging a tab moves its editor, keeping its undo history. If it is the only tab in the pane, a saved note opens in both panes.
@@ -25,11 +30,22 @@ The sidebar and its folded sections, the inspector and typewriter scrolling are 
 
 Tabs keep their own cursor, scroll position, undo history, file watchers, draft recovery and autosave. Closing a modified tab asks before discarding changes. Files outside the notes folder can still be opened in tabs.
 
-To read a PDF or image beside a note, click the file in the sidebar, drop it on the window, or run **Open reference beside…** from the command palette. Hold Shift while dropping an image into the editor to embed it instead. Corvus restores splits containing references when you reopen the vault.
+To read a PDF or image beside a note, click the file in the sidebar, Shift+drop it on the window, or run **Open reference beside…** from the command palette. Corvus restores splits containing references when you reopen the vault.
 
 Use Ctrl+wheel or Ctrl+= and Ctrl+- to zoom. Click the PDF page number to jump to a page. Drag a zoomed image to pan, or double-click to switch between fit and 100%.
 
 ![The quick switcher in a light theme](docs/screenshots/corvus-light.png)
+
+## Sync
+
+Corvus can keep the notes folder in a private GitHub repository, so it is backed up and the same on every computer. It uses `git` and the GitHub CLI (`gh`).
+
+1. Settings › Sync › **Sign in with GitHub** (skipped when `gh` is already signed in).
+2. **Create private repository**, or paste the address of one you already have.
+
+From then on Corvus saves a version a minute after you stop writing, checks for changes from other computers every few minutes, pulls when it opens and pushes when it closes. If the same note changed on two computers, both are kept: the other computer's copy is saved beside it as *Name (conflict from other computer …).md*. The cloud button in the sidebar's footer shows the state and syncs on click. Settings that make sense on any computer (editor, appearance, graph) travel along in `.corvus/settings.json`.
+
+On a new computer: Settings › Sync › **Find my vaults**, pick one, and **Restore**. Notes are not encrypted beyond what a private GitHub repository gives.
 
 ## Install
 
@@ -73,6 +89,9 @@ The first run carries over settings, history and each vault's `.omawrite` folder
 | `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y` | Undo / redo |
 | `Ctrl+F` / `Ctrl+H` | Find / find and replace (`Enter` or `Ctrl+G` next, `Shift+Enter` previous) |
 | `Ctrl+B` / `Ctrl+I` / `Ctrl+Shift+X` | Bold / italic / strikethrough |
+| `Ctrl+Shift+M` / `Ctrl+Shift+K` | Highlight / inline code |
+| `Tab` / `Shift+Tab` in a list | Indent / outdent the item |
+| `Ctrl+Shift+[` / `Ctrl+Shift+]` | Fold the heading at the caret / unfold all |
 | `Ctrl+K` | Insert a link |
 | `[[` / `/` | Link to a note / insert menu (`↑` `↓` `Enter` or `Tab`, `Esc`) |
 | `Ctrl+Enter`, `Ctrl+click` | Open the `[[link]]` at the caret, or tick the task on its line |

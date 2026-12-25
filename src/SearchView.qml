@@ -108,8 +108,16 @@ FocusScope {
                 return tb - ta || a.order - b.order;
             });
         groups = list;
+        // A search started from a #tag lists the notes, folded to one row each.
+        if (collapseNextResults && list.length) {
+            collapseNextResults = false;
+            const next = {};
+            for (let g = 0; g < list.length; ++g) next[list[g].path] = true;
+            collapsed = next;
+        }
         flatten();
     }
+    property bool collapseNextResults: false
 
     function rowKey(row) { return row ? row.path + "\n" + row.kind + "\n" + row.match : ""; }
 

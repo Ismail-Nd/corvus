@@ -853,6 +853,28 @@ void Backend::setWikiResolver(std::function<bool(const QString &)> resolver) {
         m_highlighter->setWikiResolver(m_wikiResolver);
 }
 
+QString Backend::tagAt(int position) const {
+    if (!m_document) return {};
+    const QTextBlock block = m_document->findBlock(qBound(0, position, m_document->characterCount() - 1));
+    if (!block.isValid() || block.userState() >= MarkdownHighlighter::InsideFence
+            || block.previous().userState() >= MarkdownHighlighter::InsideFence)
+        return {};
+    const QString text = block.text();
+    const int at = position - block.position();
+    // A heading's own "# " is not a tag.
+    static const QRegularExpression tags(QStringLiteral(R"((?<!\S)#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*))"));
+    const auto code = MarkdownHighlighter::codeSpans(text);
+    auto matches = tags.globalMatch(text);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        if (at < match.capturedStart() || at >= match.capturedEnd()) continue;
+        for (const auto &span : code)
+            if (match.capturedStart() >= span.start && match.capturedStart() < span.start + span.length) return {};
+        return match.captured(1);
+    }
+    return {};
+}
+
 QString Backend::linkUrlAt(int position) const {
     if (!m_document)
         return {};

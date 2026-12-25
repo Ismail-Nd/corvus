@@ -21,10 +21,10 @@ public:
 
     Q_INVOKABLE QString pasteImage(const QString &root, const QString &folder);
     Q_INVOKABLE QString dropImage(const QString &root, const QString &folder, const QUrl &url);
-    // Copies a picture file into the attachments folder under its own name,
-    // keeping its format, and returns the embed. One already in the vault is
-    // embedded where it is.
-    Q_INVOKABLE QString importImageFile(const QString &root, const QString &folder, const QUrl &url);
+    // Copies a file into the attachments folder under its own name and
+    // returns the embed for a picture, or a [[link]] for anything else. A file
+    // already in the vault is embedded or linked where it is.
+    Q_INVOKABLE QString importFile(const QString &root, const QString &folder, const QUrl &url);
     Q_INVOKABLE QString dropData(const QString &root, const QString &folder, const QByteArray &data);
     QVariantMap renderNote(const NoteIndex &index, const QString &path, const QString &source,
                            const QVariantMap &options = {}) const;

@@ -679,6 +679,23 @@ ApplicationWindow {
 
         anchors.margins: window.chromeHidden ? 0 : theme.islandGap
 
+        // Files dropped where no note takes them (Home, an empty pane): a
+        // Markdown file opens, a picture or PDF opens as a reference.
+        DropArea {
+            objectName: "windowDrop"
+            anchors.fill: parent
+            onEntered: drag => { if (!drag.hasUrls || drag.source) drag.accepted = false; }
+            onDropped: drop => {
+                if (!drop.hasUrls || drop.source) return;
+                for (let i = 0; i < drop.urls.length; ++i) {
+                    const url = drop.urls[i];
+                    if (/\.(md|markdown)$/i.test(url.toString())) window.workspace.openFile(url);
+                    else window.workspace.openReference(url);
+                }
+                drop.accept(Qt.CopyAction);
+            }
+        }
+
         RowLayout {
             anchors.fill: parent
             spacing: theme.islandGap

@@ -578,11 +578,12 @@ Item {
         imageFileDialog.end = end === undefined ? editor.selectionEnd : end;
         imageFileDialog.open();
     }
-    // Embeds each picture on its own line at start..end; returns how many.
+    // Embeds each picture (or links each other file) on its own line at
+    // start..end; returns how many.
     function insertImages(urls, start, end) {
         const embeds = [];
         for (let i = 0; i < urls.length; ++i) {
-            const embed = attachments.importImageFile(attachments.root, attachments.folder, urls[i]);
+            const embed = attachments.importFile(attachments.root, attachments.folder, urls[i]);
             if (embed) embeds.push(embed);
         }
         if (!embeds.length) return 0;
@@ -752,7 +753,12 @@ Item {
     // Heading folds, kept per note between sessions.
     readonly property string foldKey: backend.fileUrl.toString() !== "" ? "folds/" + Qt.md5(backend.fileUrl.toString()) : ""
     property bool foldsRestored: false
+    // A fold made before the note's saved folds come back waits for them.
+    function settleFolds() {
+        if (foldRestore.running || !foldsRestored) { foldRestore.stop(); restoreFolds(); }
+    }
     function toggleHeadingFold(position) {
+        settleFolds();
         const at = decorations.headingAt(position === undefined ? editor.cursorPosition : position);
         if (at < 0) return false;
         const folding = !decorations.isFolded(at);
@@ -762,6 +768,7 @@ Item {
         return true;
     }
     function foldAllHeadings(folded) {
+        settleFolds();
         if (folded) {
             const at = decorations.headingAt(editor.cursorPosition);
             if (at >= 0) editor.cursorPosition = at;
@@ -831,6 +838,7 @@ Item {
         { id: "link", group: qsTr("Media"), title: qsTr("Link"), detail: qsTr("To a web page"), icon: "link", keys: "link url", inline: "link" },
         { id: "cover", group: qsTr("Media"), title: qsTr("Add cover"), detail: qsTr("A gradient or image above the note"), icon: "image", keys: "cover gradient banner" },
         { id: "image", group: qsTr("Media"), title: qsTr("Image"), detail: qsTr("A picture from a file"), icon: "image", keys: "image picture", inline: "image" },
+        { id: "embed", group: qsTr("Media"), title: qsTr("Embed note or section"), detail: qsTr("Show another note, or one of its headings, here"), icon: "file", keys: "embed transclude note section heading" },
         { id: "board", group: qsTr("Media"), title: qsTr("Board"), detail: qsTr("Draw and diagram inside the note"), icon: "board", keys: "board draw drawing canvas sketch diagram whiteboard" },
         { id: "code", group: qsTr("Advanced"), title: qsTr("Code block"), detail: qsTr("Code, kept as written"), icon: "code", keys: "code block fence", block: "```\n\n```", caret: 4 },
         { id: "table", group: qsTr("Advanced"), title: qsTr("Table"), detail: qsTr("Rows and columns"), icon: "table", keys: "table grid",
@@ -1060,6 +1068,12 @@ Item {
         // A line's kind starts its own line; mid-line it begins a new one.
         const lead = atLineStart ? "" : "\n";
         if (item.id === "board") { insertBoard(start, end, lead); return; }
+        if (item.id === "table") { pickTableSize(start, end, lead); return; }
+        if (item.id === "embed") {
+            EditorMutations.replaceRange(editor, start, end, "![[]]", 3, 3);
+            Qt.callLater(function() { win.maybeOpenPopover("wiki", start + 2); });
+            return;
+        }
         if (item.line !== undefined) {
             EditorMutations.replaceRange(editor, start, end, lead + item.line);
         } else if (item.block !== undefined) {
@@ -1082,6 +1096,54 @@ Item {
             // understands rather than the interface language's.
             EditorMutations.replaceRange(editor, start, end, Qt.formatDateTime(new Date(), "yyyy-MM-dd HH:mm"));
         }
+    }
+
+    // Tables: choose the size on a grid; the first row is the header.
+    function tableMarkdown(columns, rows) {
+        const header = [], rule = [], blank = [];
+        for (let c = 0; c < columns; ++c) {
+            header.push(qsTr("Column %1").arg(c + 1));
+            rule.push("---");
+            blank.push(" ");
+        }
+        const lines = ["| " + header.join(" | ") + " |", "| " + rule.join(" | ") + " |"];
+        for (let r = 1; r < rows; ++r) lines.push("| " + blank.join(" | ") + " |");
+        return lines.join("\n");
+    }
+    function pickTableSize(start, end, lead) {
+        tableSizePicker.start = start;
+        tableSizePicker.end = end;
+        tableSizePicker.lead = lead;
+        const rect = editor.positionToRectangle(start);
+        const point = editor.mapToItem(win, rect.x, rect.y + rect.height + ui.gap6);
+        tableSizePicker.x = Math.max(ui.gap8, Math.min(win.width - tableSizePicker.width - ui.gap8, point.x));
+        tableSizePicker.y = Math.min(win.height - tableSizePicker.height - ui.gap8, point.y);
+        tableSizePicker.open();
+    }
+    TableSizePicker {
+        id: tableSizePicker
+        ui: win.ui
+        property int start: 0
+        property int end: 0
+        property string lead: ""
+        onPicked: (columns, rows) => {
+            const table = lead + win.tableMarkdown(columns, rows);
+            const first = qsTr("Column %1").arg(1);
+            EditorMutations.replaceRange(editor, start, end, table, lead.length + 2, lead.length + 2 + first.length);
+            editor.forceActiveFocus();
+        }
+        onClosed: if (!editor.activeFocus) editor.forceActiveFocus()
+    }
+    // Cells copied from a spreadsheet (tab-separated lines) paste as a table.
+    function tableFromTabs(text) {
+        const lines = text.replace(/\r/g, "").replace(/\n+$/, "").split("\n");
+        if (lines.length < 2) return "";
+        const width = lines[0].split("\t").length;
+        if (width < 2 || lines.some(line => line.split("\t").length !== width)) return "";
+        const row = cells => "| " + cells.map(c => c.trim().replace(/\|/g, "\\|") || " ").join(" | ") + " |";
+        const out = [row(lines[0].split("\t")), "| " + Array(width).fill("---").join(" | ") + " |"];
+        for (let i = 1; i < lines.length; ++i) out.push(row(lines[i].split("\t")));
+        return out.join("\n");
     }
 
     function pdfAt(position) {
@@ -2058,6 +2120,12 @@ Item {
 
                 function pasteClipboardAsPlainText() {
                     var pastedText = backend.clipboardText();
+                    var table = backend.insideFence(cursorPosition) ? "" : win.tableFromTabs(pastedText);
+                    if (table) {
+                        var lineStart = selectionStart === 0 || text.charAt(selectionStart - 1) === "\n";
+                        replaceSelectionWith((lineStart ? "" : "\n") + table + "\n");
+                        return;
+                    }
                     if (pastedText.length > 0)
                         replaceSelectionWith(pastedText);
                 }
@@ -2277,8 +2345,9 @@ Item {
                         const pos = editor.linkPositionUnder(mouse.x, mouse.y);
                         const target = pos >= 0 && win.viewMode === "live" ? backend.wikiLinkAt(pos) : "";
                         const url = pos < 0 ? "" : backend.linkUrlAt(pos);
-                        overLink = (target !== "" || url !== "") && win.viewMode === "live" && !editor.readOnly
-                            && editor.text.lastIndexOf("\n", pos - 1) !== editor.text.lastIndexOf("\n", editor.shownCaret - 1);
+                        const rawPos = editor.positionAt(mouse.x, mouse.y);
+                        overLink = (target !== "" || url !== "" || backend.tagAt(rawPos) !== "") && win.viewMode === "live" && !editor.readOnly
+                            && editor.text.lastIndexOf("\n", Math.max(pos, rawPos) - 1) !== editor.text.lastIndexOf("\n", editor.shownCaret - 1);
                         const pdf = (target || url) && win.viewMode === "live"
                             ? win.workspace.pdfLink(target || url, backend.fileUrl, !!target) : null;
                         const web = !pdf?.path && /^https?:/i.test(url) && win.hostWindow && win.hostWindow.webLinkCard;
@@ -2333,11 +2402,19 @@ Item {
                         if (pdf) { win.hostWindow.openPdf(pdf); return; }
                         // A link drawn as a link opens with a plain click, as
                         // on a page; once its Markdown shows, clicks edit it.
+                        // It waits out a double click, which selects the word instead.
                         if (tapCount === 1 && editor.pressedRendered && editor.selectionStart === editor.selectionEnd) {
                             const wiki = backend.wikiLinkAt(position);
-                            if (wiki !== "") { win.openWikiLink(wiki); return; }
-                            const web = backend.linkUrlAt(position);
-                            if (/^(https?|mailto|ftp):/i.test(web)) { Qt.openUrlExternally(web); return; }
+                            const web = wiki === "" ? backend.linkUrlAt(position) : "";
+                            const tag = wiki === "" && web === "" ? backend.tagAt(position) : "";
+                            if (wiki !== "" || /^(https?|mailto|ftp):/i.test(web) || tag !== "") {
+                                linkOpener.wiki = wiki;
+                                linkOpener.web = web;
+                                linkOpener.tag = tag;
+                                linkOpener.restart();
+                                editor.clickedPosition = editor.cursorPosition;
+                                return;
+                            }
                         }
                         backend.toggleTask(position, true);
                         if (tapCount === 1) editor.clickedPosition = editor.selectionStart === editor.selectionEnd ? editor.cursorPosition : -1;
@@ -2345,9 +2422,26 @@ Item {
                     // The first click may have moved the text by showing its
                     // markers; the word is still the one that was clicked.
                     onDoubleTapped: {
+                        linkOpener.stop();
                         if (tapCount !== 2 || editor.clickedPosition < 0) return;
                         editor.cursorPosition = editor.clickedPosition;
                         editor.selectWord();
+                    }
+                }
+
+                Timer {
+                    id: linkOpener
+                    property string wiki
+                    property string web
+                    property string tag
+                    interval: Qt.styleHints.mouseDoubleClickInterval
+                    onTriggered: {
+                        if (wiki !== "") win.openWikiLink(wiki);
+                        else if (web !== "") Qt.openUrlExternally(web);
+                        else if (tag !== "" && win.hostWindow && win.hostWindow.sidebarView) {
+                            win.hostWindow.showSidebar();
+                            win.hostWindow.sidebarView.searchTag(tag);
+                        }
                     }
                 }
 

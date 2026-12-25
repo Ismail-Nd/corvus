@@ -24,6 +24,7 @@ Item {
     height: editor.implicitHeight
 
     EmbedLayout { id: engine; onReflow: if (cards.count) Qt.callLater(embeds.arrange) }
+    LinkPreview { id: previews; property int revision: 0; onUpdated: revision++ }
     MarkdownRenderer { id: renderer }
     Connections {
         target: embeds.pane.library
@@ -79,8 +80,11 @@ Item {
             // Under a folded heading, the picture folds away with its line.
             property bool folded: false
             readonly property bool board: modelData.board === true
+            readonly property string video: modelData.video || ""
+            // A board or a video draws its own card; a note shows its text.
+            readonly property bool special: board || video !== ""
             readonly property var note: {
-                if (board) return {}
+                if (special) return {}
                 embeds.revision
                 const origin = embeds.pane.backend.fileUrl
                 const indexed = engine.content(embeds.pane.library, origin, modelData.target, modelData.anchor, null)
@@ -92,7 +96,7 @@ Item {
             property bool expanded: false
             readonly property bool collapsed: clipped && !expanded
             readonly property int pad: embeds.ui.gap16
-            readonly property var page: board ? { html: "", actions: {} } : renderer.render(embeds.pane.library, note.url || embeds.pane.backend.fileUrl,
+            readonly property var page: special ? { html: "", actions: {} } : renderer.render(embeds.pane.library, note.url || embeds.pane.backend.fileUrl,
                 note.text || "", { size: embeds.pane.editorFontPixelSize, width: Math.max(1, width - 2 * pad),
                     palette: embeds.ui.colors, foreground: embeds.ui.text, background: color, light: embeds.ui.light,
                     accent: embeds.ui.accent, attachments: embeds.host.attachmentsFolder || "attachments" })
@@ -100,7 +104,7 @@ Item {
                 : !folded && !embeds.pane.searchOpen && (embeds.editor.selectionEnd < modelData.start
                   || embeds.editor.selectionStart > modelData.end)
             width: embeds.width
-            height: board ? drawing.height : windowed.y + windowed.height + pad + (clipped ? embeds.ui.pillHeight : 0)
+            height: board ? drawing.height : video !== "" ? player.height : windowed.y + windowed.height + pad + (clipped ? embeds.ui.pillHeight : 0)
             color: Qt.tint(embeds.ui.islandFill, embeds.ui.fill(.045))
             radius: embeds.ui.islandRadius
             border.color: embeds.ui.islandBorder
@@ -114,6 +118,104 @@ Item {
                 anchors.fill: parent
                 anchors.margins: -1
                 color: embeds.ui.page
+            }
+            // YouTube: the thumbnail, title and channel, played on YouTube.
+            Loader {
+                id: player
+                active: card.video !== ""
+                width: parent.width
+                height: active && item ? item.implicitHeight : 0
+                sourceComponent: Item {
+                    implicitHeight: thumb.height + caption.height + embeds.ui.gap16
+                    readonly property var info: {
+                        previews.revision
+                        return previews.lookup(card.modelData.target)
+                    }
+                    Item {
+                        id: thumb
+                        x: 1; y: 1
+                        width: parent.width - 2
+                        height: Math.round(width * 9 / 16)
+                        clip: true
+                        Rectangle { anchors.fill: parent; color: "#000000"; radius: embeds.ui.islandRadius }
+                        Image {
+                            id: still
+                            objectName: "videoThumbnail"
+                            anchors.fill: parent
+                            source: "https://img.youtube.com/vi/" + card.video + "/hqdefault.jpg"
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            layer.enabled: true
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: embeds.ui.s(68); height: embeds.ui.s(48); radius: embeds.ui.s(14)
+                            color: watch.containsMouse ? "#ff0033" : Qt.rgba(0.1, 0.1, 0.1, 0.8)
+                            Behavior on color { ColorAnimation { duration: 120 } }
+                            Canvas {
+                                anchors.centerIn: parent
+                                width: embeds.ui.s(18); height: embeds.ui.s(20)
+                                onPaint: {
+                                    const ctx = getContext("2d")
+                                    ctx.reset()
+                                    ctx.fillStyle = "#ffffff"
+                                    ctx.beginPath(); ctx.moveTo(2, 0); ctx.lineTo(width, height / 2); ctx.lineTo(2, height); ctx.closePath(); ctx.fill()
+                                }
+                            }
+                        }
+                        Text {
+                            anchors.centerIn: parent
+                            anchors.verticalCenterOffset: embeds.ui.s(44)
+                            visible: still.status === Image.Error
+                            text: qsTr("Video preview unavailable offline")
+                            color: "#cccccc"
+                            font.family: embeds.ui.uiFont
+                            font.pixelSize: embeds.ui.small
+                        }
+                        MouseArea {
+                            id: watch
+                            objectName: "playVideo"
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Play on YouTube")
+                            onClicked: Qt.openUrlExternally(card.modelData.target)
+                        }
+                    }
+                    Column {
+                        id: caption
+                        x: card.pad
+                        y: thumb.y + thumb.height + embeds.ui.gap8
+                        width: parent.width - 2 * card.pad
+                        spacing: embeds.ui.gap2
+                        Text {
+                            width: parent.width
+                            text: parent.parent.info.title || qsTr("YouTube video")
+                            color: embeds.ui.text
+                            font.family: embeds.ui.uiFont
+                            font.pixelSize: embeds.ui.body
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                        }
+                        Text {
+                            width: parent.width
+                            text: "YouTube · " + card.modelData.target.replace(/^https?:\/\/(www\.)?/, "")
+                            color: embeds.ui.muted
+                            font.family: embeds.ui.uiFont
+                            font.pixelSize: embeds.ui.caption
+                            elide: Text.ElideMiddle
+                            textFormat: Text.PlainText
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: !embeds.reading
+                                cursorShape: Qt.IBeamCursor
+                                onClicked: embeds.pane.jumpTo(card.modelData.start + 1)
+                            }
+                        }
+                    }
+                }
             }
             Loader {
                 id: drawing
@@ -184,14 +286,14 @@ Item {
             }
             MouseArea {
                 anchors.fill: parent
-                visible: !card.board
+                visible: !card.special
                 enabled: !embeds.reading
                 cursorShape: Qt.IBeamCursor
                 onClicked: embeds.pane.jumpTo(card.modelData.start + 1)
             }
             Rectangle {
                 id: badge
-                visible: !card.board
+                visible: !card.special
                 x: card.pad
                 anchors.verticalCenter: title.verticalCenter
                 width: embeds.ui.pillHeight
@@ -216,7 +318,7 @@ Item {
             }
             Text {
                 id: title
-                visible: !card.board
+                visible: !card.special
                 x: badge.x + badge.width + embeds.ui.gap8
                 y: embeds.ui.gap12
                 width: parent.width - x - card.pad - link.width - embeds.ui.gap8
@@ -230,7 +332,7 @@ Item {
             }
             Text {
                 id: link
-                visible: !card.board
+                visible: !card.special
                 anchors.verticalCenter: title.verticalCenter
                 anchors.right: parent.right
                 anchors.rightMargin: card.pad
@@ -241,7 +343,7 @@ Item {
             }
             MouseArea {
                 id: open
-                visible: !card.board
+                visible: !card.special
                 objectName: "openEmbed"
                 activeFocusOnTab: embeds.reading || activeFocus
                 Accessible.role: Accessible.Button
@@ -268,7 +370,7 @@ Item {
             }
             Item {
                 id: windowed
-                visible: !card.board
+                visible: !card.special
                 x: card.pad
                 y: title.y + title.height + embeds.ui.gap8
                 width: Math.max(1, card.width - 2 * card.pad)

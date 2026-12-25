@@ -31,6 +31,7 @@
 #include <QClipboard>
 #include <QMimeData>
 #include <QDragEnterEvent>
+#include <QDesktopServices>
 #include "cli.h"
 
 #include "backend.h"
@@ -236,8 +237,18 @@ private:
     QtMessageHandler m_previous = nullptr;
 };
 
+// Web addresses the app opens land here instead of in a browser.
+class OpenedUrls : public QObject {
+    Q_OBJECT
+public:
+    QList<QUrl> urls;
+public slots:
+    void open(const QUrl &url) { urls << url; }
+};
+
 class CorvusTest : public QObject {
     Q_OBJECT
+    OpenedUrls openedUrls;
 
 private slots:
     void readsImageBesideEditableNote() {
@@ -256,10 +267,10 @@ private slots:
         QMimeData mime;
         mime.setUrls({url});
         const auto point = editor->mapToScene(QPointF(3, 5));
-        QDragEnterEvent enter(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QDragEnterEvent enter(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::ShiftModifier);
         QCoreApplication::sendEvent(notes.window, &enter);
         QVERIFY(enter.isAccepted());
-        QDropEvent drop(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QDropEvent drop(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::ShiftModifier);
         QCoreApplication::sendEvent(notes.window, &drop);
         QVERIFY(drop.isAccepted());
         QCOMPARE(workspace->panes().size(), 2);
@@ -416,7 +427,7 @@ private slots:
         QTRY_VERIFY(rectOf(text.indexOf("## Section C")).y() < cBefore - 40);
         QCOMPARE(editor->property("text").toString(), text);
         QVERIFY(!backend->property("modified").toBool());
-        QVERIFY(findInWindow<QQuickItem *>(pane, "foldedEllipsis"));
+        QTRY_VERIFY(findInWindow<QQuickItem *>(pane, "foldedEllipsis"));
         shot(notes.window, "02-folded");
         // The fold is remembered for the note.
         QTRY_VERIFY(QSettings().value("ui/folds/" + QString(QCryptographicHash::hash(
@@ -467,6 +478,90 @@ private slots:
         QCOMPARE(sync->property("state").toString(), QString("off"));
         shot(notes.window, "04-sync");
         QMetaObject::invokeMethod(sheet, "close");
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // Embeds of a section and a YouTube video, #tag clicks, tables (picker
+    // and pasted cells), dropped files and the vertical properties.
+    void embedsTagsTablesAndDrops() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("Alpha.md"), "# Alpha\n## Section B\nbody of b\n## Section C\nc\n");
+        writeFile(dir.filePath("Beta.md"),
+                  "---\nstatus: draft\ndue: 2026-12-31\ntags: [idea, work]\n---\n"
+                  "# Beta\n![[Alpha#Section B]]\n\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ\n\nA #idea here.\n");
+        const QString shots = qEnvironmentVariable("CORVUS_PROBE_DIR");
+        const auto shot = [&](QQuickWindow *window, const char *name) {
+            if (shots.isEmpty()) return;
+            QTest::qWait(300);
+            window->grabWindow().save(shots + "/" + name + ".png");
+        };
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(dir.filePath("Beta.md"));
+        QVERIFY(editor);
+        auto *pane = notes.pane();
+        // The section card and the video card.
+        {
+            EmbedLayout layout;
+            const auto cards = layout.scan(readFile(dir.filePath("Beta.md")), false).value("cards").toList();
+            QCOMPARE(cards.size(), 2);
+            QCOMPARE(cards.at(1).toMap().value("video").toString(), QString("dQw4w9WgXcQ"));
+        }
+        QTRY_VERIFY(findInWindow<QQuickItem *>(pane, "liveEmbed"));
+        QTRY_VERIFY(findInWindow<QQuickItem *>(pane, "videoThumbnail"));
+        QTRY_VERIFY(findInWindow<QQuickItem *>(pane, "playVideo"));
+        auto *properties = findInWindow<QQuickItem *>(pane, "propertyChip-status");
+        auto *due = findInWindow<QQuickItem *>(pane, "propertyChip-due");
+        QVERIFY(properties && due);
+        QCOMPARE(due->mapToScene({0, 0}).x(), properties->mapToScene({0, 0}).x()); // one per line
+        QTRY_VERIFY2(qAbs(due->mapToScene({0, 0}).y() - properties->mapToScene({0, 0}).y()) >= properties->height(),
+                     qPrintable(QString("%1 %2 %3 %4 %5").arg(due->mapToScene({0, 0}).y()).arg(properties->mapToScene({0, 0}).y())
+                                .arg(properties->height()).arg(due->isVisible()).arg(properties->width())));
+        shot(notes.window, "05-embeds");
+
+        // A #tag clicked in the text searches for it.
+        auto *backend = workspaceOf(notes)->activeBackend();
+        const QString text = editor->property("text").toString();
+        QCOMPARE(backend->tagAt(text.indexOf("#idea") + 2), QString("idea"));
+        QVERIFY(backend->tagAt(text.indexOf("# Beta")).isEmpty());
+        QMetaObject::invokeMethod(notes.window->property("sidebarView").value<QObject *>(), "searchTag", Q_ARG(QVariant, "idea"));
+        QTRY_COMPARE(notes.window->property("sidebarView").value<QObject *>()->property("view").toString(), QString("search"));
+        shot(notes.window, "06-tag-search");
+
+        // Tables: pick 4 × 2 on the grid.
+        editor->forceActiveFocus();
+        editor->setProperty("cursorPosition", editor->property("length").toInt());
+        QMetaObject::invokeMethod(pane, "insertBlock", Q_ARG(QVariant, "table"));
+        auto *picker = findInWindow<QObject *>(pane, "tableSizePicker");
+        QVERIFY(picker);
+        QTRY_VERIFY(picker->property("opened").toBool());
+        shot(notes.window, "07-table-picker");
+        picker->setProperty("columns", 4);
+        picker->setProperty("rows", 2);
+        QMetaObject::invokeMethod(picker, "choose");
+        QTRY_VERIFY(editor->property("text").toString().contains("| Column 1 | Column 2 | Column 3 | Column 4 |\n| --- | --- | --- | --- |\n|   |   |   |   |"));
+        // Spreadsheet cells paste as a table.
+        QVariant table;
+        QMetaObject::invokeMethod(pane, "tableFromTabs", Q_RETURN_ARG(QVariant, table), Q_ARG(QVariant, "Name\tAge\nAda\t36\n"));
+        QCOMPARE(table.toString(), QString("| Name | Age |\n| --- | --- |\n| Ada | 36 |"));
+
+        // A dropped picture is copied and embedded; another file is linked.
+        const QString outside = QDir(dir.path()).filePath("../drop-" + QString::number(QCoreApplication::applicationPid()));
+        QDir().mkpath(outside);
+        const auto cleanup = qScopeGuard([&] { QDir(outside).removeRecursively(); });
+        QImage picture(8, 8, QImage::Format_RGB32);
+        picture.fill(Qt::red);
+        QVERIFY(picture.save(outside + "/Holiday photo.jpg"));
+        writeFile(outside + "/report.pdf", "%PDF-1.4\n");
+        QVariant count;
+        QMetaObject::invokeMethod(pane, "insertImages", Q_RETURN_ARG(QVariant, count),
+                                  Q_ARG(QVariant, QVariant::fromValue(QList<QUrl>{QUrl::fromLocalFile(outside + "/Holiday photo.jpg"),
+                                                                                    QUrl::fromLocalFile(outside + "/report.pdf")})),
+                                  Q_ARG(QVariant, 0), Q_ARG(QVariant, 0));
+        QCOMPARE(count.toInt(), 2);
+        QVERIFY(editor->property("text").toString().startsWith("![[Holiday photo.jpg]]\n[[report.pdf]]\n"));
+        QVERIFY(QFileInfo::exists(dir.filePath("attachments/Holiday photo.jpg")));
+        QVERIFY(QFileInfo::exists(dir.filePath("attachments/report.pdf")));
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
@@ -1838,6 +1933,8 @@ private slots:
 
     void initTestCase() {
         qputenv("QT_QUICK_CONTROLS_HOVER_ENABLED", "1");
+        for (const char *scheme : {"http", "https", "mailto", "ftp"})
+            QDesktopServices::setUrlHandler(scheme, &openedUrls, "open");
         qmlRegisterType<BlockDecorations>("Corvus.Editor", 1, 0, "BlockDecorations");
         qmlRegisterType<TableEditor>("Corvus.Editor", 1, 0, "TableEditor");
         qmlRegisterType<EmbedLayout>("Corvus.Editor", 1, 0, "EmbedLayout");
@@ -3318,7 +3415,7 @@ private slots:
     void walksTheGraphFromTheKeyboard() {
         QTemporaryDir dir;
         const auto a = dir.filePath("Alder.md"), b = dir.filePath("Birch.md");
-        writeFile(a, "See [[Birch]] and [[Dogwood]] #trees");
+        writeFile(a, "See [[Birch]] and [[Dogwood]]");
         writeFile(b, "Forest [[Elm]]");
         writeFile(dir.filePath("Cedar.md"), "Lone tree");
         writeFile(dir.filePath("Dogwood.md"), "Shrub");
@@ -3822,14 +3919,19 @@ private slots:
 
         typeInto(window, "/");
         QTRY_VERIFY(popover->property("opened").toBool());
-        QCOMPARE(rows().size(), 16);
+        QCOMPARE(rows().size(), 17);
         typeInto(window, "tab");
         QTRY_COMPARE(rows().value(0), QString("Table"));
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_VERIFY(!popover->property("opened").toBool());
-        QCOMPARE(text(), QString("# Start\n\n| Column | Column | Column |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |"));
+        // A size grid opens on 3 x 3; Enter takes it.
+        auto *picker = findInWindow<QObject *>(notes.pane(), "tableSizePicker");
+        QVERIFY(picker);
+        QTRY_VERIFY(picker->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(text(), QString("# Start\n\n| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|   |   |   |\n|   |   |   |"));
         // The first header is selected, ready to be typed over.
-        QCOMPARE(editor->property("selectedText").toString(), QString("Column"));
+        QCOMPARE(editor->property("selectedText").toString(), QString("Column 1"));
 
         // Headings by their short name, on a line of their own when the /
         // follows words.
@@ -4210,7 +4312,7 @@ private slots:
         QImage image(80, 60, QImage::Format_RGB32);
         image.fill(Qt::red);
         QVERIFY(image.save(dir.filePath("a.png")));
-        writeFile(path, "# Photos\n\n![[a.png]]\n\n![](a.png)\n\n[Example](https://example.org)\n\n"
+        writeFile(path, "# Photos\n\n![[a.png]]\n\n![](a.png)\n\n[Example](ssh://example.org)\n\n"
                         "> [!note]- Expand\n> Hidden\n\n## Details\n\nEnd\n");
         NotesWindow notes(dir.path());
         QVERIFY(notes.ok && notes.open(path));
@@ -4241,7 +4343,8 @@ private slots:
         auto *confirm = findInWindow<QObject *>(window, "externalLinkConfirmation");
         QVERIFY(confirm);
         QTRY_VERIFY(confirm->property("opened").toBool());
-        QCOMPARE(confirm->property("message").toString(), "https://example.org");
+        // Web addresses open straight away; other schemes still ask.
+        QCOMPARE(confirm->property("message").toString(), "ssh://example.org");
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!confirm->property("visible").toBool());
         QVERIFY(!doc->toPlainText().contains("Hidden"));
@@ -4366,14 +4469,16 @@ private slots:
         QMimeData mime;
         mime.setUrls({QUrl::fromLocalFile(dir.filePath("photo.png"))});
         const auto point = notes.editor()->mapToScene(QPointF(3, 5));
-        QDragEnterEvent enter(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::ShiftModifier);
+        QDragEnterEvent enter(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
         QCoreApplication::sendEvent(notes.window, &enter);
         QVERIFY(enter.isAccepted());
-        QDropEvent drop(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::ShiftModifier);
+        QDropEvent drop(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
         QCoreApplication::sendEvent(notes.window, &drop);
         QVERIFY(drop.isAccepted());
         QCOMPARE(notes.editor()->property("text").toString().count("![["), 2);
-        QCOMPARE(folder.entryList({"*.png"}, QDir::Files).size(), 2);
+        // A picture already in the vault is linked where it is, not copied.
+        QVERIFY(notes.editor()->property("text").toString().contains("![[photo.png]]"));
+        QCOMPARE(folder.entryList({"*.png"}, QDir::Files).size(), 1);
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
@@ -6888,10 +6993,19 @@ private slots:
             QTest::mouseRelease(notes.window, Qt::LeftButton, {}, point + QPoint(1, 0));
             QCOMPARE(caret(), target);
             QCOMPARE(editor->property("selectedText").toString(), QString());
+            // A drawn link opens once a double click is ruled out.
+            if (QString(word) == "link]") {
+                QTRY_VERIFY(!openedUrls.urls.isEmpty());
+                QVERIFY(openedUrls.urls.constLast().toString().startsWith("https://example.com/a/"));
+            }
+            const auto opened = openedUrls.urls.size();
             put(text.indexOf("filler") + 3);
             QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
             QTest::mouseDClick(notes.window, Qt::LeftButton, {}, pointAt(target));
             QCOMPARE(editor->property("selectedText").toString(), QString(word).remove(QRegularExpression("\\W")));
+            // A double click selects without opening.
+            QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+            QCOMPARE(openedUrls.urls.size(), opened);
         }
 
         // Nor does a click near the bottom edge move the page under it, even

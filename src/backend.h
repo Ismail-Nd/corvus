@@ -118,6 +118,8 @@ public:
     Q_INVOKABLE void setCaretPosition(int position);
     Q_INVOKABLE QString linkUrlAt(int position) const;
     Q_INVOKABLE QString wikiLinkAt(int position) const;
+    // The #tag (without its #) under `position`, outside code, or "".
+    Q_INVOKABLE QString tagAt(int position) const;
     // Ticks or clears the task box on position's line, as one undoable edit.
     // With onBoxOnly, only a position on the "- [ ]" itself counts.
     Q_INVOKABLE bool toggleTask(int position, bool onBoxOnly = false);

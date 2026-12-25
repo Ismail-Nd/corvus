@@ -155,7 +155,7 @@ Popup {
             Label {
                 Layout.fillWidth: true
                 Layout.leftMargin: card.ui.gap12; Layout.rightMargin: card.ui.gap12
-                text: qsTr("Click to open · Ctrl+click while editing")
+                text: qsTr("Click to open")
                 color: card.ui.muted
                 opacity: 0.8
                 font.family: card.ui.uiFont

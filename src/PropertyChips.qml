@@ -7,9 +7,16 @@ Flow {
     objectName: "propertyChips"
     required property var ui
     required property var pane
-    spacing: ui.gap6
+    // One property per line: an icon, the name in a column, then the value.
+    spacing: ui.gap2
     readonly property bool editable: pane.viewMode !== "read"
-    readonly property int chipHeight: ui.s(22)
+    readonly property int chipHeight: ui.s(28)
+    readonly property real keyWidth: Math.min(ui.s(132), width * 0.36)
+    function iconFor(type) {
+        return type === "date" || type === "datetime" ? "calendar" : type === "tags" ? "tag"
+             : type === "checkbox" ? "task" : type === "number" ? "hash" : type === "list" || type === "multitext" ? "list"
+             : type === "aliases" ? "link" : "text-size";
+    }
 
     function anchorFor(key) {
         const i = pane.propertyRows.findIndex(row => row.key === key);
@@ -35,7 +42,7 @@ Flow {
         id: chip
         property bool ghost: false
         height: chips.chipHeight
-        width: Math.min(chips.width, implicitContentWidth + chips.ui.gap16)
+        width: chips.width
         padding: 0
         leftPadding: chips.ui.gap8
         rightPadding: chips.ui.gap8
@@ -45,9 +52,8 @@ Flow {
         Keys.onEnterPressed: click()
         background: Rectangle {
             radius: chips.ui.radiusSmall
-            color: chip.down ? chips.ui.pressed : chip.hovered ? chips.ui.hoverStrong
-                   : chip.ghost ? "transparent" : chips.ui.chip
-            border.color: chip.visualFocus ? chips.ui.accent : chip.ghost ? "transparent" : chips.ui.ink(0.08)
+            color: chip.down ? chips.ui.pressed : chip.hovered ? chips.ui.hover : "transparent"
+            border.color: chip.visualFocus ? chips.ui.accent : "transparent"
         }
     }
 
@@ -102,9 +108,16 @@ Flow {
             ToolTip.text: text
             contentItem: Row {
                 spacing: chips.ui.gap6
+                OutlineIcon {
+                    name: chips.iconFor(item.modelData.type)
+                    width: chips.ui.smallIconSize
+                    height: width
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: chips.ui.faint
+                }
                 Text {
                     id: keyLabel
-                    width: Math.min(implicitWidth, Math.max(0, (chips.width - chips.ui.gap16) * 0.45))
+                    width: chips.keyWidth - chips.ui.smallIconSize - chips.ui.gap6
                     height: item.height
                     verticalAlignment: Text.AlignVCenter
                     text: item.modelData.key
@@ -117,7 +130,7 @@ Flow {
                 Text {
                     id: valueLabel
                     visible: !item.tags
-                    width: Math.min(implicitWidth, Math.max(0, chips.width - keyLabel.width - chips.ui.gap16 - chips.ui.gap6))
+                    width: Math.max(0, chips.width - chips.keyWidth - chips.ui.gap16 - chips.ui.gap6)
                     height: item.height
                     verticalAlignment: Text.AlignVCenter
                     text: item.valueText || "–"
@@ -130,7 +143,7 @@ Flow {
                 Row {
                     id: tagRow
                     visible: item.tags
-                    width: Math.min(implicitWidth, Math.max(0, chips.width - keyLabel.width - chips.ui.gap16 - chips.ui.gap6))
+                    width: Math.max(0, chips.width - chips.keyWidth - chips.ui.gap16 - chips.ui.gap6)
                     height: item.height
                     spacing: chips.ui.gap4
                     clip: true

@@ -1260,13 +1260,14 @@ void Workspace::saveSession() const {
     QSettings().remove(key);
 }
 
-// Qt Quick DropArea does not expose keyboard modifiers. Let Shift-drops
-// reach the editor for inline attachments, and leave internal drags alone.
+// Qt Quick DropArea does not expose keyboard modifiers. A plain drop reaches
+// the editor, which puts the file in the note; a Shift-drop opens a picture or
+// PDF beside it as a reference. Internal drags are left alone.
 bool Workspace::eventFilter(QObject *watched, QEvent *event) {
     if (event->type() != QEvent::DragEnter && event->type() != QEvent::DragMove && event->type() != QEvent::Drop)
         return QAbstractListModel::eventFilter(watched, event);
     auto *drop = static_cast<QDropEvent *>(event);
-    if (drop->source() || drop->modifiers().testFlag(Qt::ShiftModifier) || !drop->mimeData())
+    if (drop->source() || !drop->modifiers().testFlag(Qt::ShiftModifier) || !drop->mimeData())
         return false;
     bool handled = false;
     for (const auto &url : drop->mimeData()->urls()) {

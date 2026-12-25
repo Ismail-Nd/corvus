@@ -334,8 +334,11 @@ struct Reader {
                     return noteLink(url, path, label, false, false, depth);
                 if (address.isRelative())
                     return noteLink(QUrl::fromPercentEncoding(url.toUtf8()), path, label, false, false, depth);
-                if (address.isValid() && (address.scheme() == "https" || address.scheme() == "http"
-                                          || address.scheme() == "mailto"))
+                // Web and mail open straight away; other apps' addresses ask
+                // first in the reading view. Scripts and data never link.
+                static const QStringList refused{"javascript", "data", "file", "vbscript"};
+                if (address.isValid() && !address.scheme().isEmpty()
+                    && !refused.contains(address.scheme().toLower()))
                     return link({{"external", url}}, label + " ↗");
                 return label;
             }
@@ -491,17 +494,22 @@ bool MarkdownRenderer::attachmentsDir(const QString &root, const QString &folder
     return true;
 }
 
-QString MarkdownRenderer::importImageFile(const QString &root, const QString &folder, const QUrl &url) {
+QString MarkdownRenderer::importFile(const QString &root, const QString &folder, const QUrl &url) {
     const auto fail = [&] { emit attachmentError(); return QString(); };
     if (!url.isLocalFile()) return fail();
     const QFileInfo info(url.toLocalFile());
     if (!info.isFile()) return fail();
     static const QStringList pictures{"png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "tif", "tiff"};
     const QString suffix = info.suffix().toLower();
-    if (!pictures.contains(suffix) && !QImageReader(info.filePath()).canRead()) return {};
+    // Pictures are shown in the note; any other file is linked.
+    const bool picture = pictures.contains(suffix) || (suffix.isEmpty() && QImageReader(info.filePath()).canRead());
+    const QString open = picture ? QStringLiteral("![[") : QStringLiteral("[[");
     const QString source = info.canonicalFilePath();
-    if (!root.isEmpty() && NoteIndex::inside(root, source))
-        return "![[" + QDir(QFileInfo(root).canonicalFilePath()).relativeFilePath(source) + "]]";
+    if (!root.isEmpty() && NoteIndex::inside(root, source)) {
+        QString relative = QDir(QFileInfo(root).canonicalFilePath()).relativeFilePath(source);
+        if (!picture && (suffix == "md" || suffix == "markdown")) relative.chop(suffix.size() + 1);
+        return open + relative + "]]";
+    }
     QDir dir;
     if (!attachmentsDir(root, folder, dir)) return fail();
     // The picture keeps its name; a different picture of that name gets a
@@ -519,13 +527,13 @@ QString MarkdownRenderer::importImageFile(const QString &root, const QString &fo
             QFile a(source), b(target);
             if (QFileInfo(target).size() == info.size() && a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly)) {
                 if (original.isNull()) original = a.readAll();
-                if (b.readAll() == original) return "![[" + name + "]]";
+                if (b.readAll() == original) return open + name + "]]";
             }
             continue;
         }
         if (!QFile::copy(source, target)) return fail();
         QFile::setPermissions(target, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
-        return "![[" + name + "]]";
+        return open + name + "]]";
     }
     return fail();
 }
