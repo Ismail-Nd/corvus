@@ -538,7 +538,6 @@
   "Home": "Hjem",
   "Home (Ctrl+Shift+H)": "Hjem (Ctrl+Shift+H)",
   "Hotkeys": "Genvejstaster",
-  "How long writing pauses before a version is saved and sent.": "Hvor længe skrivningen holder pause, før en version gemmes og sendes.",
   "HTML files (*.html)": "HTML-filer (*.html)",
   "Hue": "Farvetone",
   "Hugeicons Stroke Rounded, under the MIT license.": "Hugeicons Stroke Rounded, under MIT-licensen.",
@@ -1114,5 +1113,11 @@
   "Edit": "Redigér",
   "Picture %1": "Billede %1",
   "Picture not found: %1": "Billedet blev ikke fundet: %1",
-  "“%1” isn't in this vault": "“%1” findes ikke i denne notemappe"
+  "“%1” isn't in this vault": "“%1” findes ikke i denne notemappe",
+  "Custom": "Tilpasset",
+  "How long writing pauses before a version is saved and sent to GitHub.": "Hvor længe skrivningen holder pause, før en version gemmes og sendes til GitHub.",
+  "min": "min",
+  "minutes": "minutter",
+  "s": "s",
+  "seconds": "sekunder"
 }

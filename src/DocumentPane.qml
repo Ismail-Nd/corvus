@@ -1258,7 +1258,7 @@ Item {
                 // Wheel scrolling moves contentY directly rather than
                 // flicking the Flickable, so the bar has to be told about
                 // that activity; linger briefly after the last event.
-                active: hovered || pressed || wheelScroll.running || scrollLinger.running
+                active: hovered || pressed || wheelScroll.running || glide.running || scrollLinger.running
             }
 
             // Also lingers after paging through the document from the
@@ -1374,14 +1374,58 @@ Item {
 
                     scrollLinger.restart();
                     if (wheel.pixelDelta.y !== 0)
-                        editorFlick.scrollTo(editorFlick.clampContentY(editorFlick.contentY - wheel.pixelDelta.y));
-                    else
+                        editorFlick.fingerScroll(wheel.pixelDelta.y, wheel.phase);
+                    else if (wheel.phase === Qt.ScrollEnd)
+                        editorFlick.fingersLifted();
+                    else if (wheel.phase !== Qt.ScrollBegin)
                         editorFlick.scrollByWheel(wheel);
                     wheel.accepted = true;
                 }
             }
 
-            onMovementStarted: wheelScroll.stop()
+            // Two-finger scrolling follows the fingers exactly, then glides on
+            // and slows down when they lift, as in a browser. Wayland sends no
+            // momentum of its own, so without this the page stops dead.
+            property real fingerVelocity: 0      // px per second, positive moves down
+            property real fingerTime: 0
+            function fingerScroll(delta, phase) {
+                glide.stop();
+                wheelScroll.stop();
+                const now = Date.now();
+                const dt = now - fingerTime;
+                fingerTime = now;
+                const instant = -delta / Math.max(4, dt) * 1000;
+                fingerVelocity = phase === Qt.ScrollBegin || dt > 120 ? instant : fingerVelocity * 0.6 + instant * 0.4;
+                contentY = snapToPixel(clampContentY(contentY - delta));
+                // Without phases (some X11 drivers) a pause counts as lifting.
+                if (phase === Qt.NoScrollPhase) liftGuess.restart();
+            }
+            function fingersLifted() {
+                liftGuess.stop();
+                if (win.ui.still || Date.now() - fingerTime > 80 || Math.abs(fingerVelocity) < 120) return;
+                glide.velocity = Math.max(-9000, Math.min(9000, fingerVelocity));
+                glide.position = contentY;
+                glide.restart();
+            }
+            Timer { id: liftGuess; interval: 70; onTriggered: editorFlick.fingersLifted() }
+            FrameAnimation {
+                id: glide
+                objectName: "scrollGlide"
+                property real velocity: 0
+                property real position: 0
+                onTriggered: {
+                    const dt = Math.min(0.05, frameTime);
+                    // Exponential friction: about a third of a second to lose
+                    // two thirds of the speed, close to Chromium's fling.
+                    velocity *= Math.exp(-dt / 0.33);
+                    position += velocity * dt;
+                    const clamped = editorFlick.clampContentY(position);
+                    editorFlick.contentY = editorFlick.snapToPixel(clamped);
+                    if (clamped !== position || Math.abs(velocity) < 12) stop();
+                }
+            }
+
+            onMovementStarted: { wheelScroll.stop(); glide.stop(); }
             onContentYChanged: {
                 editor.hoveredLinkUrl = "";
                 if (win.hostWindow && win.hostWindow.webLinkCard) win.hostWindow.webLinkCard.leave(editor);
@@ -1420,6 +1464,7 @@ Item {
                 if (notches === 0)
                     return;
 
+                glide.stop();
                 if (wheelScroll.running) {
                     wheelScroll.retarget(clampContentY(wheelScroll.targetY - notches * wheelStep));
                     return;
@@ -1451,6 +1496,7 @@ Item {
             // Jump to a position, abandoning any wheel animation still running.
             function scrollTo(y) {
                 wheelScroll.stop();
+                glide.stop();
                 contentY = snapToPixel(y);
             }
 
@@ -1903,6 +1949,8 @@ Item {
                     acceptedButtons: Qt.LeftButton
                     onActiveChanged: {
                         if (active) {
+                            glide.stop();
+                            wheelScroll.stop();
                             editor.placedByPointer = true;
                             // Whether the pressed line showed its rendered
                             // links, not their Markdown, when the press began.

@@ -586,6 +586,72 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    // Typing keeps picture and note cards and the decorations around the
+    // text; rebuilding them each key made the page flicker. Scrolling with
+    // two fingers glides on after they lift.
+    void typingKeepsCardsAndScrollGlides() {
+        QTemporaryDir dir;
+        QImage photo(400, 200, QImage::Format_RGB32);
+        photo.fill(Qt::darkCyan);
+        QVERIFY(photo.save(dir.filePath("pic.png")));
+        writeFile(dir.filePath("Other.md"), "# Other\n\n## Part\n\nsome text\n");
+        QString body = "# Typing\n\n![[pic.png]]\n\n![[Other#Part]]\n\n## Heading\n\n- one\n    - two\n\n";
+        for (int i = 0; i < 120; ++i) body += "Line " + QString::number(i) + " of filler text.\n\n";
+        const auto path = dir.filePath("Typing.md");
+        writeFile(path, body.toUtf8());
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        auto *pane = notes.pane();
+        const auto shown = [&](const char *name) {
+            QList<QQuickItem *> items;
+            for (auto *item : findAllInWindow<QQuickItem *>(pane, name))
+                if (item->isVisible()) items << item;
+            return items;
+        };
+        QTRY_COMPARE(shown("livePicture").size(), 1);
+        QTRY_COMPARE(shown("liveEmbed").size(), 2);
+        editor->setProperty("cursorPosition", 0);
+        findInWindow<QQuickItem *>(pane, "editorScroll")->setProperty("contentY", 0);
+        QTRY_VERIFY(!findAllInWindow<QQuickItem *>(pane, "headingFold").isEmpty());
+        const auto cards = shown("liveEmbed");
+        const auto picture = shown("livePicture").first();
+        const auto guides = findAllInWindow<QQuickItem *>(pane, "headingFold");
+        // Type at the end of the first line, above every card.
+        editor->setProperty("cursorPosition", QString("# Typing").length());
+        for (const char *chunk : {" a", "b", "c", " more"}) {
+            typeInto(notes.window, chunk);
+            QTest::qWait(60);
+        }
+        QTRY_VERIFY(editor->property("text").toString().startsWith("# Typing abc more\n"));
+        QTest::qWait(200);
+        QCOMPARE(shown("liveEmbed"), cards);
+        QCOMPARE(shown("livePicture").value(0), picture);
+        QCOMPARE(findAllInWindow<QQuickItem *>(pane, "headingFold"), guides);
+
+        // Two-finger scroll: follows the fingers, then glides after lifting.
+        auto *flick = findInWindow<QQuickItem *>(pane, "editorScroll");
+        QVERIFY(flick);
+        flick->setProperty("contentY", 0);
+        const QPointF at = flick->mapToScene(QPointF(flick->width() / 2, flick->height() / 2));
+        const auto wheel = [&](int dy, Qt::ScrollPhase phase) {
+            QWheelEvent event(at, notes.window->mapToGlobal(at), QPoint(0, dy), QPoint(0, dy * 2),
+                              Qt::NoButton, Qt::NoModifier, phase, false);
+            QCoreApplication::sendEvent(notes.window, &event);
+        };
+        wheel(0, Qt::ScrollBegin);
+        for (int i = 0; i < 6; ++i) { wheel(-30, Qt::ScrollUpdate); QTest::qWait(10); }
+        const qreal lifted = flick->property("contentY").toReal();
+        QVERIFY2(lifted >= 150, qPrintable(QString::number(lifted)));
+        wheel(0, Qt::ScrollEnd);
+        QTRY_VERIFY(flick->property("contentY").toReal() > lifted + 40);
+        auto *glide = findInWindow<QObject *>(pane, "scrollGlide");
+        QVERIFY(glide);
+        QTRY_VERIFY_WITH_TIMEOUT(!glide->property("running").toBool(), 4000);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void embedsTagsTablesAndDrops() {
         QTemporaryDir dir;
         writeFile(dir.filePath("Alpha.md"), "# Alpha\n## Section B\nbody of b\n## Section C\nc\n");

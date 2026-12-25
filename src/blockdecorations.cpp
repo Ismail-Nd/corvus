@@ -1,4 +1,6 @@
 #include "blockdecorations.h"
+#include <QHash>
+#include <QSet>
 #include "backend.h"
 #include "markdownhighlighter.h"
 
@@ -402,6 +404,13 @@ void BlockDecorations::refresh() {
                          int(pos + check.capturedStart(2)), check.captured(2) != " "});
         }
     }
+    {
+        QHash<QString, int> seen;
+        for (auto &row : rows) {
+            const auto base = row.kind + u':' + QString::number(m_doc->findBlock(row.position).blockNumber());
+            row.key = base + u':' + QString::number(seen[base]++);
+        }
+    }
     // Keep delegates (and their hover/press state) alive when the caret
     // moves inside a line or a scroll leaves the same blocks in view.
     if (rows.size() == m_rows.size()
@@ -409,6 +418,7 @@ void BlockDecorations::refresh() {
                           [](const auto &a, const auto &b) { return a.kind == b.kind; })) {
         for (int i = 0; i < rows.size(); ++i) {
             const auto &a = rows.at(i);
+            m_rows[i].key = a.key;
             const auto &b = m_rows.at(i);
             if (a.kind == b.kind && a.rect == b.rect && a.position == b.position && a.detail == b.detail) continue;
             m_rows[i] = a;
@@ -416,9 +426,47 @@ void BlockDecorations::refresh() {
         }
         return;
     }
-    beginResetModel();
-    m_rows.swap(rows);
-    endResetModel();
+    // Otherwise scrolling brings rows in at one end and takes them away at
+    // the other: remove and insert only those, so the rest keep their
+    // delegates instead of every decoration being made again each step.
+    QSet<QString> wanted;
+    for (const auto &row : std::as_const(rows)) wanted.insert(row.key);
+    for (int i = m_rows.size() - 1; i >= 0; --i) {
+        if (wanted.contains(m_rows.at(i).key)) continue;
+        beginRemoveRows({}, i, i);
+        m_rows.removeAt(i);
+        endRemoveRows();
+    }
+    QHash<QString, int> kept;
+    for (int i = 0; i < m_rows.size(); ++i) kept.insert(m_rows.at(i).key, i);
+    // Kept rows must still be in document order; if not, start over.
+    int last = -1;
+    bool ordered = true;
+    for (const auto &row : std::as_const(rows)) {
+        const int at = kept.value(row.key, -1);
+        if (at < 0) continue;
+        if (at < last) { ordered = false; break; }
+        last = at;
+    }
+    if (!ordered) {
+        beginResetModel();
+        m_rows.swap(rows);
+        endResetModel();
+        return;
+    }
+    for (int i = 0; i < rows.size(); ++i) {
+        const auto &a = rows.at(i);
+        if (i < m_rows.size() && m_rows.at(i).key == a.key) {
+            const auto &b = m_rows.at(i);
+            if (a.rect == b.rect && a.position == b.position && a.detail == b.detail) continue;
+            m_rows[i] = a;
+            emit dataChanged(index(i), index(i));
+            continue;
+        }
+        beginInsertRows({}, i, i);
+        m_rows.insert(i, a);
+        endInsertRows();
+    }
 }
 
 void BlockDecorations::scheduleSpacing() {

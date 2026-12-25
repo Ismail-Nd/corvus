@@ -37,7 +37,25 @@ Item {
         function onTextChanged() { if (cards.count) Qt.callLater(embeds.arrange) }
         function onCursorPositionChanged() { if (!embeds.reading && cards.count) Qt.callLater(embeds.arrange) }
     }
-    onFoundChanged: Qt.callLater(arrange)
+    // Cards are rebuilt only when what they show changes. Typing moves the
+    // lines they sit on, which only updates their spans; rebuilding them on
+    // every key made pictures and embedded notes flicker.
+    property var cardList: []
+    property var spans: []
+    property string cardKeys: "-"
+    onFoundChanged: {
+        const keys = found.cards.map(c => [c.target, c.anchor, c.picture || "", c.video || "", c.size || 0,
+                                           c.alt || "", c.board].join("\u0001")).join("\u0002")
+        if (keys !== cardKeys) {
+            cardKeys = keys
+            spans = found.cards
+            cardList = found.cards
+        } else {
+            spans = found.cards
+        }
+        Qt.callLater(arrange)
+    }
+    Component.onCompleted: foundChanged()
     function decorate(html) {
         for (let i = 0; i < found.cards.length; ++i) {
             const box = '<p style="margin:0;font-size:1px;line-height:' + (heights[i] || ui.s(80))
@@ -53,7 +71,7 @@ Item {
             if (!item) continue
             const height = Math.ceil(item.height + ui.gap12)
             sizes.push(height)
-            if (!reading && item.visible) spaces.push({start: item.modelData.start, height: height})
+            if (!reading && item.visible) spaces.push({start: item.span.start, height: height})
         }
         if (reading) {
             if (sizes.join() !== heights.join()) heights = sizes
@@ -65,19 +83,22 @@ Item {
         for (let j = 0; j < cards.count; ++j) {
             const card = cards.itemAt(j)
             if (!card) continue
-            const pos = reading ? renderer.anchorPosition(editor.textDocument, "embed-" + j) : card.modelData.start
+            const pos = reading ? renderer.anchorPosition(editor.textDocument, "embed-" + j) : card.span.start
             card.y = engine.top(editor.textDocument, pos)
             card.folded = !reading && engine.hidden(editor.textDocument, pos)
         }
     }
     Repeater {
         id: cards
-        model: embeds.found.cards
+        model: embeds.cardList
         delegate: Rectangle {
             id: card
             objectName: embeds.reading ? "readEmbed" : "liveEmbed"
             required property var modelData
             required property int index
+            // Where the card's line is now; typing above moves it without
+            // rebuilding the card (and reloading its picture).
+            readonly property var span: embeds.spans[index] || modelData
             // Under a folded heading, the picture folds away with its line.
             property bool folded: false
             readonly property bool board: modelData.board === true
@@ -102,9 +123,9 @@ Item {
                 note.text || "", { size: embeds.pane.editorFontPixelSize, width: Math.max(1, width - 2 * pad),
                     palette: embeds.ui.colors, foreground: embeds.ui.text, background: color, light: embeds.ui.light,
                     accent: embeds.ui.accent, attachments: embeds.host.attachmentsFolder || "attachments" })
-            visible: embeds.reading ? embeds.rendered.includes(modelData.marker)
-                : !folded && !embeds.pane.searchOpen && (embeds.editor.selectionEnd < modelData.start
-                  || embeds.editor.selectionStart > modelData.end)
+            visible: embeds.reading ? embeds.rendered.includes(span.marker)
+                : !folded && !embeds.pane.searchOpen && (embeds.editor.selectionEnd < span.start
+                  || embeds.editor.selectionStart > span.end)
             width: embeds.width
             height: board ? drawing.height : video !== "" ? player.height : picture !== "" ? photo.height : windowed.y + windowed.height + pad + (clipped ? embeds.ui.pillHeight : 0)
             color: picture !== "" ? "transparent" : Qt.tint(embeds.ui.islandFill, embeds.ui.fill(.045))
@@ -213,7 +234,7 @@ Item {
                                 anchors.fill: parent
                                 enabled: !embeds.reading
                                 cursorShape: Qt.IBeamCursor
-                                onClicked: embeds.pane.jumpTo(card.modelData.start + 1)
+                                onClicked: embeds.pane.jumpTo(card.span.start + 1)
                             }
                         }
                     }
@@ -307,7 +328,7 @@ Item {
                         onClicked: {
                             if (frame.found && !frame.file.remote) embeds.host.workspace.openReference(frame.file.url)
                             else if (frame.found) Qt.openUrlExternally(frame.file.url)
-                            else if (!embeds.reading) embeds.pane.jumpTo(card.modelData.start + 1)
+                            else if (!embeds.reading) embeds.pane.jumpTo(card.span.start + 1)
                         }
                     }
                     // Hovering offers the Markdown, to resize or change it.
@@ -335,7 +356,7 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: embeds.pane.jumpTo(card.modelData.end)
+                            onClicked: embeds.pane.jumpTo(card.span.end)
                         }
                     }
                 }
@@ -383,7 +404,7 @@ Item {
                         Accessible.onPressAction: clicked(null)
                         onClicked: {
                             if (picture.status === "" || picture.status === "empty") embeds.pane.openBoard(picture.path)
-                            else if (!embeds.reading) embeds.pane.jumpTo(card.modelData.start + 1)
+                            else if (!embeds.reading) embeds.pane.jumpTo(card.span.start + 1)
                         }
                     }
                     Rectangle {
@@ -412,7 +433,7 @@ Item {
                 visible: !card.special
                 enabled: !embeds.reading
                 cursorShape: Qt.IBeamCursor
-                onClicked: embeds.pane.jumpTo(card.modelData.start + 1)
+                onClicked: embeds.pane.jumpTo(card.span.start + 1)
             }
             Rectangle {
                 id: badge

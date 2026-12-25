@@ -82,6 +82,7 @@ private:
         QRectF rect;
         int position;
         QVariant detail;
+        QString key = {};   // kind, block and order in it: the same decoration from one pass to the next
     };
     QList<Row> m_rows;
 };

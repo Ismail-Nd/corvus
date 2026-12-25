@@ -1569,13 +1569,44 @@ Popup {
                 visible: syncColumn.on
                 ui: sheet.ui
                 label: qsTr("Save a version after")
-                description: qsTr("How long writing pauses before a version is saved and sent.")
-                SettingsSegmented {
-                    ui: sheet.ui
-                    value: syncColumn.sync ? String(syncColumn.sync.commitDelay) : "60"
-                    options: [{ value: "30", label: qsTr("30 s") }, { value: "60", label: qsTr("1 min") },
-                              { value: "300", label: qsTr("5 min") }, { value: "900", label: qsTr("15 min") }]
-                    onPicked: v => syncColumn.sync.commitDelay = Number(v)
+                description: qsTr("How long writing pauses before a version is saved and sent to GitHub.")
+                RowLayout {
+                    spacing: sheet.ui.gap8
+                    SettingsSegmented {
+                        id: delayChoice
+                        objectName: "syncDelayChoice"
+                        ui: sheet.ui
+                        property bool custom: false
+                        readonly property var presets: ["30", "60", "300", "900"]
+                        value: !custom && syncColumn.sync && presets.includes(String(syncColumn.sync.commitDelay))
+                            ? String(syncColumn.sync.commitDelay) : syncColumn.sync ? "custom" : "60"
+                        options: [{ value: "30", label: qsTr("30 s") }, { value: "60", label: qsTr("1 min") },
+                                  { value: "300", label: qsTr("5 min") }, { value: "900", label: qsTr("15 min") },
+                                  { value: "custom", label: qsTr("Custom") }]
+                        onPicked: v => {
+                            custom = v === "custom"
+                            if (!custom) syncColumn.sync.commitDelay = Number(v)
+                        }
+                    }
+                    SettingsField {
+                        objectName: "syncDelayCustom"
+                        visible: delayChoice.value === "custom"
+                        ui: sheet.ui
+                        implicitWidth: sheet.ui.s(80)
+                        text: syncColumn.sync ? String(syncColumn.sync.commitDelay) : "60"
+                        placeholder: qsTr("seconds")
+                        onCommitted: text => {
+                            const seconds = parseInt(text)
+                            if (seconds > 0) syncColumn.sync.commitDelay = seconds
+                        }
+                    }
+                    Text {
+                        visible: delayChoice.value === "custom"
+                        text: qsTr("s")
+                        color: sheet.ui.muted
+                        font.family: sheet.ui.uiFont
+                        font.pixelSize: sheet.ui.small
+                    }
                 }
             }
             SettingsRow {
@@ -1583,12 +1614,43 @@ Popup {
                 ui: sheet.ui
                 label: qsTr("Check for changes every")
                 description: qsTr("Brings in what you wrote on other computers.")
-                SettingsSegmented {
-                    ui: sheet.ui
-                    value: syncColumn.sync ? String(syncColumn.sync.pushMinutes) : "5"
-                    options: [{ value: "1", label: qsTr("1 min") }, { value: "5", label: qsTr("5 min") },
-                              { value: "15", label: qsTr("15 min") }, { value: "60", label: qsTr("1 h") }]
-                    onPicked: v => syncColumn.sync.pushMinutes = Number(v)
+                RowLayout {
+                    spacing: sheet.ui.gap8
+                    SettingsSegmented {
+                        id: checkChoice
+                        objectName: "syncCheckChoice"
+                        ui: sheet.ui
+                        property bool custom: false
+                        readonly property var presets: ["1", "5", "15", "60"]
+                        value: !custom && syncColumn.sync && presets.includes(String(syncColumn.sync.pushMinutes))
+                            ? String(syncColumn.sync.pushMinutes) : syncColumn.sync ? "custom" : "5"
+                        options: [{ value: "1", label: qsTr("1 min") }, { value: "5", label: qsTr("5 min") },
+                                  { value: "15", label: qsTr("15 min") }, { value: "60", label: qsTr("1 h") },
+                                  { value: "custom", label: qsTr("Custom") }]
+                        onPicked: v => {
+                            custom = v === "custom"
+                            if (!custom) syncColumn.sync.pushMinutes = Number(v)
+                        }
+                    }
+                    SettingsField {
+                        objectName: "syncCheckCustom"
+                        visible: checkChoice.value === "custom"
+                        ui: sheet.ui
+                        implicitWidth: sheet.ui.s(80)
+                        text: syncColumn.sync ? String(syncColumn.sync.pushMinutes) : "5"
+                        placeholder: qsTr("minutes")
+                        onCommitted: text => {
+                            const minutes = parseInt(text)
+                            if (minutes > 0) syncColumn.sync.pushMinutes = minutes
+                        }
+                    }
+                    Text {
+                        visible: checkChoice.value === "custom"
+                        text: qsTr("min")
+                        color: sheet.ui.muted
+                        font.family: sheet.ui.uiFont
+                        font.pixelSize: sheet.ui.small
+                    }
                 }
             }
             SettingsRow {
