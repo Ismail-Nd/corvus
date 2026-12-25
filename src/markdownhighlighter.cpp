@@ -21,12 +21,13 @@ MarkdownHighlighter::MarkdownHighlighter(QTextDocument *document)
 // One setter for the whole theme, so a theme change rehighlights once.
 void MarkdownHighlighter::setTheme(bool darkMode, const QString &background,
                                    const QString &foreground, const QString &accent,
-                                   const QString &codeBackground) {
-    if (m_darkMode == darkMode && m_customBackground == background
+                                   const QString &codeBackground, bool serifHeadings) {
+    if (m_serifHeadings == serifHeadings && m_darkMode == darkMode && m_customBackground == background
             && m_customForeground == foreground && m_customAccent == accent
             && m_customCodeBackground == codeBackground)
         return;
 
+    m_serifHeadings = serifHeadings;
     m_darkMode = darkMode;
     m_customBackground = background;
     m_customForeground = foreground;
@@ -455,6 +456,7 @@ void MarkdownHighlighter::highlightMarkers(const QString &text) {
                 const int size = qRound(base * sizes[level == 1 && currentBlock().position() == 0 ? 0 : level]);
                 title.setProperty(QTextFormat::FontPixelSize, size);
                 title.setFontWeight(QFont::DemiBold);
+                if (m_serifHeadings && level <= 3) title.setFontFamilies({"Liberation Serif", "serif"});
                 if (level == 6) {
                     title.setFontCapitalization(QFont::AllUppercase);
                     title.setFontLetterSpacingType(QFont::AbsoluteSpacing);

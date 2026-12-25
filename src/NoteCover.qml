@@ -81,7 +81,7 @@ Item {
         color: "white"
         selectionColor: coverBand.ui.accent
         selectedTextColor: coverBand.ui.accentForeground
-        font.family: coverBand.ui.uiFont
+        font.family: coverBand.ui.headingFont
         font.pixelSize: coverBand.pane.scaledSize(32)
         font.weight: Font.DemiBold
         maximumLength: 100

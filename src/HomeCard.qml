@@ -29,8 +29,8 @@ Island {
                 text: card.heading
                 elide: Text.ElideRight
                 color: card.ui.text
-                font.family: card.ui.uiFont
-                font.pixelSize: card.ui.title
+                font.family: card.ui.headingFont
+                font.pixelSize: card.ui.title + (card.ui.bloom ? card.ui.s(3) : 0)
                 font.weight: Font.DemiBold
             }
         }

@@ -126,21 +126,42 @@ FocusScope {
                 }
             }
             Island {
+                id: hero
                 objectName: "homeHero"
+                readonly property bool bloom: ui.bloom
+                readonly property bool stacked: bloom && width < ui.s(660)
+                readonly property real stackedHeight: Math.min(width * .78, ui.s(240))
                 ui: pageRoot.ui
                 width: board.width
                 visible: !pageRoot.loading && (pageRoot.welcome || pageRoot.shown(0))
-                height: intro.implicitHeight + 2*intro.y
+                height: Math.max(intro.implicitHeight + 2*intro.y + (stacked ? stackedHeight : 0),
+                                 bloom ? ui.s(pageRoot.welcome ? 342 : 270) : 0)
+                Image {
+                    id: flower
+                    objectName: "bloomFlower"
+                    visible: hero.bloom
+                    source: visible ? "qrc:/themes/bloom.png" : ""
+                    asynchronous: true
+                    mipmap: true
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    width: hero.stacked ? parent.width : parent.width * .48
+                    height: hero.stacked ? hero.stackedHeight : parent.height - hero.ui.gap8
+                    fillMode: Image.PreserveAspectFit
+                    verticalAlignment: Image.AlignBottom
+                }
                 Image {
                     anchors.fill: parent
                     anchors.margins: 1
                     asynchronous: true
                     sourceSize: Qt.size(width, height)
-                    source: Covers.source({"cover":"preset:corvus","cover-grain":.16,"roundBottom":true}, "", pageRoot.ui.accent, 0, pageRoot.ui.islandRadius)
+                    visible: !hero.bloom
+                    source: hero.bloom ? "" : Covers.source({"cover":"preset:corvus","cover-grain":.16,"roundBottom":true}, "", pageRoot.ui.accent, 0, pageRoot.ui.islandRadius)
                     opacity: .72
                 }
                 Rectangle {
                     anchors.fill: parent
+                    visible: !hero.bloom
                     radius: pageRoot.ui.islandRadius
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
@@ -151,8 +172,9 @@ FocusScope {
                 }
                 Column {
                     id: intro
-                    x: pageRoot.ui.gap24; y: pageRoot.ui.gap24
-                    width: parent.width - 2*x
+                    x: hero.bloom && !hero.stacked ? pageRoot.ui.s(36) : pageRoot.ui.gap24
+                    y: x
+                    width: hero.bloom && !hero.stacked ? parent.width - flower.width - x : parent.width - 2*x
                     spacing: pageRoot.ui.gap6
                     Detail {
                         text: Qt.formatDate(pageRoot.now, "dddd, d MMMM yyyy")
@@ -163,15 +185,20 @@ FocusScope {
                         width: parent.width
                         text: pageRoot.welcome ? qsTr("Welcome to Corvus") : pageRoot.now.getHours() < 12 ? qsTr("Good morning")
                             : pageRoot.now.getHours() < 18 ? qsTr("Good afternoon") : qsTr("Good evening")
-                        font.pixelSize: pageRoot.ui.s(30); font.weight: Font.DemiBold
+                        font.family: pageRoot.ui.headingFont
+                        font.pixelSize: pageRoot.ui.s(hero.bloom ? 42 : 30)
+                        font.letterSpacing: hero.bloom ? -1 : 0
+                        font.weight: Font.DemiBold
+                        wrapMode: hero.bloom ? Text.WordWrap : Text.NoWrap
                     }
                     LabelText {
                         width: parent.width
-                        color: pageRoot.ui.ink(.8)
+                        color: hero.bloom ? pageRoot.ui.muted : pageRoot.ui.ink(.8)
+                        wrapMode: hero.bloom ? Text.WordWrap : Text.NoWrap
                         text: pageRoot.welcome ? qsTr("Choose a folder or start your first note.")
                             : qsTr("%n words today", "", pageRoot.stats.today || 0) + "  ·  " + qsTr("%n-day streak", "", pageRoot.stats.streak || 0)
                     }
-                    Item { width: 1; height: pageRoot.ui.gap4 }
+                    Item { width: 1; height: hero.bloom ? pageRoot.ui.gap12 : pageRoot.ui.gap4 }
                     Flow {
                         width: parent.width; spacing: pageRoot.ui.gap8
                         Pill {

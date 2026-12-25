@@ -9,6 +9,8 @@ QtObject {
     objectName: "uiTokens"
     readonly property ThemeStore appearance: ThemeStore { source: typeof backend !== "undefined" ? backend : null }
     readonly property var colors: appearance.colors
+    readonly property bool bloom: appearance.preset === "bloom"
+    readonly property string headingFont: bloom ? "Liberation Serif" : uiFont
     readonly property real windowAlpha: 1 - appearance.transparency / 100
     readonly property bool grain: appearance.grain
     readonly property string sidebarStyle: appearance.sidebarStyle

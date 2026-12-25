@@ -14,7 +14,7 @@ public:
     explicit MarkdownHighlighter(QTextDocument *document);
 
     void setTheme(bool darkMode, const QString &background, const QString &foreground,
-                  const QString &accent, const QString &codeBackground);
+                  const QString &accent, const QString &codeBackground, bool serifHeadings = false);
     void setSearch(const QString &query, int currentMatchStart);
     void setCaret(int position);
     void refreshFont();
@@ -88,6 +88,7 @@ private:
     // A standalone highlighter has no overlay to draw replacement markers.
     QString m_mode;
     bool m_darkMode = true;
+    bool m_serifHeadings = false;
     QString m_customBackground;
     QString m_customForeground;
     QString m_customAccent;

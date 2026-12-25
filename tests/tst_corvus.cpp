@@ -355,6 +355,33 @@ private slots:
         QVERIFY2(restored.warnings.messages().isEmpty(), qPrintable(restored.warnings.messages().join('\n')));
     }
 
+    void bloomHomeFollowsPreset() {
+        const auto cleanup = qScopeGuard([] { QSettings().remove("ui/appearance"); });
+        QTemporaryDir dir;
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        workspaceOf(notes)->openStartupHome();
+        QTRY_VERIFY(notes.pane() && notes.pane()->property("welcome").toBool());
+        auto *prefs = notes.window->findChild<ThemeStore *>();
+        QVERIFY(prefs);
+        prefs->set("preset", "bloom");
+        prefs->set("mode", "dark");
+        QCOMPARE(prefs->colors().value("background").toString(), "#000000");
+        auto *art = findInWindow<QQuickItem *>(notes.window, "bloomFlower");
+        QVERIFY(art && art->isVisible());
+        QTRY_COMPARE(art->property("status").toInt(), 1); // Image.Ready
+        if (!qEnvironmentVariableIsEmpty("CORVUS_BLOOM_SHOT")) {
+            QTest::qWait(300);
+            QVERIFY(notes.window->grabWindow().save(qEnvironmentVariable("CORVUS_BLOOM_SHOT")));
+        }
+        prefs->set("mode", "light");
+        QVERIFY(art->isVisible());
+        prefs->set("preset", "system");
+        QVERIFY(!art->isVisible());
+        QVERIFY(art->property("source").toUrl().isEmpty());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void homeWelcome() {
         QTemporaryDir dir;
         NotesWindow notes(dir.path());

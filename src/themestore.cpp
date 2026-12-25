@@ -62,7 +62,7 @@ void ThemeStore::setSource(Backend *source) {
 }
 
 QStringList ThemeStore::presets() const {
-    return {"system", "corvus", "ink", "paper", "dusk", "moss", "ember", "glacier", "graphite"};
+    return {"system", "corvus", "ink", "paper", "dusk", "moss", "ember", "glacier", "graphite", "bloom"};
 }
 
 QVariant ThemeStore::normalized(const QString &key, const QVariant &value) const {
@@ -175,7 +175,7 @@ void ThemeStore::attach(Backend *document, QObject *quickDocument) {
     auto apply = [this, highlighter] {
         highlighter->setTheme(dark(), m_colors.value("background").toString(),
                               m_colors.value("foreground").toString(), m_colors.value("accent").toString(),
-                              m_colors.value("code").toString());
+                              m_colors.value("code").toString(), preset() == "bloom");
     };
     connect(this, &ThemeStore::colorsChanged, highlighter, apply);
     connect(document, &Backend::themeColorsChanged, highlighter, [guard = QPointer(this), apply] {

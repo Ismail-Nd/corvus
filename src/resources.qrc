@@ -24,6 +24,8 @@
         <file>themes/ember.json</file>
         <file>themes/glacier.json</file>
         <file>themes/graphite.json</file>
+        <file>themes/bloom.json</file>
+        <file>themes/bloom.png</file>
         <file alias="SidebarRow.qml">SidebarRow.qml</file>
         <file alias="SectionHeading.qml">SectionHeading.qml</file>
         <file alias="SidebarTabs.qml">SidebarTabs.qml</file>
