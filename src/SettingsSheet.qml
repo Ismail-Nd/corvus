@@ -569,7 +569,7 @@ Popup {
                     ui: sheet.ui
                     objectName: "resetSpacing"
                     text: qsTr("Reset")
-                    enabled: sheet.store.lineSpacing !== 140 || sheet.store.letterSpacing !== 0
+                    enabled: sheet.store.lineSpacing !== 150 || sheet.store.letterSpacing !== 0
                              || sheet.store.wordSpacing !== 0 || sheet.store.paragraphSpacing !== 0
                     onClicked: sheet.store.resetSpacing()
                 }

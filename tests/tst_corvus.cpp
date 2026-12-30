@@ -1770,7 +1770,7 @@ private slots:
         auto *settings = notes.window->property("settings").value<QObject *>();
         QVERIFY(settings);
         auto *doc = editor->property("textDocument").value<QQuickTextDocument *>()->textDocument();
-        QTRY_COMPARE(doc->firstBlock().blockFormat().lineHeight(), 140.0);
+        QTRY_COMPARE(doc->firstBlock().blockFormat().lineHeight(), 150.0);
         const auto restore = qScopeGuard([&] { QMetaObject::invokeMethod(settings, "resetSpacing"); });
         QVERIFY(QMetaObject::invokeMethod(settings, "setLineSpacing", Q_ARG(QVariant, 180)));
         QTRY_COMPARE(doc->firstBlock().blockFormat().lineHeight(), 180.0);
@@ -1784,7 +1784,7 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(settings, "set", Q_ARG(QVariant, "paragraphSpacing"), Q_ARG(QVariant, 100)));
         QTRY_VERIFY(doc->firstBlock().next().blockFormat().topMargin() > 5);
         QVERIFY(QMetaObject::invokeMethod(settings, "resetSpacing"));
-        QTRY_COMPARE(doc->firstBlock().blockFormat().lineHeight(), 140.0);
+        QTRY_COMPARE(doc->firstBlock().blockFormat().lineHeight(), 150.0);
         QTRY_COMPARE(doc->firstBlock().next().blockFormat().topMargin(), 0.0);
         QCOMPARE(editor->property("font").value<QFont>().letterSpacing(), 0.0);
         // The presets include the bundled fonts.
@@ -6547,8 +6547,9 @@ private slots:
             QStringLiteral("Standard Symbols PS"), QStringLiteral("D050000L"),
             QStringLiteral("Noto Color Emoji"), QStringLiteral("Nimbus Sans [UKWN]"),
             QStringLiteral("Nimbus Sans [URW ]")});
-        QCOMPARE(fonts, QStringList({QStringLiteral("IBM Plex Mono"),
+        QCOMPARE(fonts, QStringList({QStringLiteral("Inter"),
                                      QStringLiteral("adwaita Sans"),
+                                     QStringLiteral("IBM Plex Mono"),
                                      QStringLiteral("Liberation Serif"),
                                      QStringLiteral("Nimbus Sans"),
                                      QStringLiteral("Noto Sans"),
@@ -6557,6 +6558,8 @@ private slots:
     }
 
     void remembersEditorFont() {
+        // Another test may have picked a font; start from none chosen.
+        QSettings().remove(QStringLiteral("editor/font"));
         const QString installed = Backend().availableFonts().value(1);
         QVERIFY(!installed.isEmpty());
 
@@ -6633,7 +6636,7 @@ private slots:
         QTextDocument *document = quickDocument->textDocument();
         const auto allLinesSpaced = [document] {
             for (QTextBlock block = document->begin(); block.isValid(); block = block.next()) {
-                if (block.blockFormat().lineHeight() != 140)
+                if (block.blockFormat().lineHeight() != 150)
                     return false;
             }
             return true;
@@ -7916,6 +7919,10 @@ private slots:
                    "[a link](https://example.com/a/rather/long/path/that/wraps/the/line/when/shown/in/full) then a tail.\n\n"
                    "- [x] task two\n\nLast words.\n" + QByteArray("\nfiller paragraph words\n").repeated(40));
         file.close();
+        // The clicks below land a pixel or two into a letter, which a
+        // proportional font's narrow "i" cannot hold; measure in mono.
+        QSettings().setValue(QStringLiteral("editor/font"), QStringLiteral("IBM Plex Mono"));
+        const auto font = qScopeGuard([] { QSettings().remove(QStringLiteral("editor/font")); });
         NotesWindow notes(vault.path());
         QVERIFY(notes.ok);
         auto *editor = notes.open(path);

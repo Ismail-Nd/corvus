@@ -38,7 +38,7 @@ QtObject {
     // Text spacing (Settings › Editor). Line spacing is a percent of the
     // font's line height and lives in the C++ editor, so it goes through
     // backend.setLineSpacing; the rest are percents of the text size.
-    property int lineSpacing: readNumber("prefs/lineSpacing", 140)
+    property int lineSpacing: readNumber("prefs/lineSpacing", 150)
     property int letterSpacing: readNumber("prefs/letterSpacing", 0)
     property int wordSpacing: readNumber("prefs/wordSpacing", 0)
     property int paragraphSpacing: readNumber("prefs/paragraphSpacing", 0)
@@ -47,7 +47,7 @@ QtObject {
         if (typeof backend !== "undefined" && backend.setLineSpacing) backend.setLineSpacing(percent);
     }
     function resetSpacing() {
-        setLineSpacing(140);
+        setLineSpacing(150);
         set("letterSpacing", 0);
         set("wordSpacing", 0);
         set("paragraphSpacing", 0);

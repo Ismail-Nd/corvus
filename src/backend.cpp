@@ -44,7 +44,7 @@
 
 namespace {
 qreal &lineHeightSetting() {
-    static qreal percent = qBound<qreal>(100, QSettings().value("ui/prefs/lineSpacing", 140).toReal(), 250);
+    static qreal percent = qBound<qreal>(100, QSettings().value("ui/prefs/lineSpacing", 150).toReal(), 250);
     return percent;
 }
 }
@@ -1058,7 +1058,7 @@ void Backend::saveWindowGeometry(int x, int y, int width, int height, bool maxim
 }
 
 QString Backend::defaultEditorFont() {
-    return QStringLiteral("IBM Plex Mono");
+    return QStringLiteral("Inter");
 }
 
 void Backend::setEditorFont(const QString &family) {
