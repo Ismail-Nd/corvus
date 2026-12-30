@@ -305,8 +305,10 @@ private slots:
         QVERIFY(side && !side->isVisible());
         QVERIFY(!findInWindow<QQuickItem *>(island, "backButton")->isVisible());
         QVERIFY(!findInWindow<QQuickItem *>(island, "bookmarkButton")->isVisible());
+        // The sidebar button lives on the icon rail, not in any pane's bar.
         auto *first = findInWindow<QQuickItem *>(notes.window, "documentIsland");
-        QVERIFY(findInWindow<QQuickItem *>(first, "sidebarToggle")->isVisible());
+        QVERIFY(!findInWindow<QQuickItem *>(first, "sidebarToggle")->isVisible());
+        QVERIFY(findInWindow<QQuickItem *>(notes.window, "railShowSidebar")->isVisible());
         QTest::keyClick(notes.window, Qt::Key_B, Qt::ControlModifier);
         QTest::keyClick(notes.window, Qt::Key_X);
         QCOMPARE(editor->property("text").toString(), "Ridge");
@@ -1035,6 +1037,80 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    // Dragging over a PDF selects its text, down across lines too, and never
+    // pans the page; the wheel scrolls it.
+    void selectsPdfTextWithTheMouse() {
+        const QString shots = qEnvironmentVariable("CORVUS_PROBE_DIR");
+        const auto shot = [&](QQuickWindow *window, const char *name) {
+            if (shots.isEmpty()) return;
+            QTest::qWait(400);
+            window->grabWindow().save(shots + "/" + name + ".png");
+        };
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Paper.pdf");
+        {
+            QPdfWriter writer(path);
+            QPainter painter(&writer);
+            QFont font = painter.font();
+            font.setPointSize(28);
+            painter.setFont(font);
+            painter.drawText(200, 1200, "river bank and the long meadow beyond");
+            QVERIFY(writer.newPage());
+            painter.drawText(200, 1200, "second page");
+            QVERIFY(writer.newPage());
+            painter.drawText(200, 1200, "third page");
+        }
+        const auto note = dir.filePath("Field.md");
+        writeFile(note, "Field");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok && notes.open(note));
+        auto *workspace = workspaceOf(notes);
+        workspace->openReference(QUrl::fromLocalFile(path));
+        QTRY_VERIFY(notes.pane()->property("ready").toBool() || !notes.pane()->property("errorText").toString().isEmpty());
+        if (notes.pane()->property("errorText").toString().contains("qt6-webengine"))
+            QSKIP("QtQuick.Pdf unavailable");
+        auto *view = findInWindow<QQuickItem *>(notes.window, "pdfReference");
+        QVERIFY(view);
+        QTRY_VERIFY(view->property("initialized").toBool());
+        QTest::qWait(300);
+        shot(notes.window, "pdf-before");
+        auto *table = view->property("table").value<QQuickItem *>();
+        QVERIFY(table);
+        const qreal top = table->property("contentY").toReal();
+        for (int y = 20; y < 200; y += 6) {
+            const QPoint a = view->mapToScene(QPointF(view->width() * 0.10, y)).toPoint();
+            const QPoint b = view->mapToScene(QPointF(view->width() * 0.80, y)).toPoint();
+            const QPoint below = a + QPoint(0, 120);
+            QTest::mousePress(notes.window, Qt::LeftButton, Qt::NoModifier, a);
+            // Down first, as a reader dragging across lines does, then along.
+            for (int i = 1; i <= 10; ++i) QTest::mouseMove(notes.window, a + (below - a) * i / 10);
+            for (int i = 1; i <= 10; ++i) QTest::mouseMove(notes.window, below + (b - below) * i / 10);
+            QTest::mouseRelease(notes.window, Qt::LeftButton, Qt::NoModifier, b);
+            QTest::qWait(50);
+            if (!view->property("selectedText").toString().isEmpty()) {
+                break;
+            }
+        }
+        QVERIFY(!view->property("selectedText").toString().isEmpty());
+        // Held a moment later too, and the page shows a text cursor.
+        QTest::qWait(400);
+        QVERIFY(!view->property("selectedText").toString().isEmpty());
+        shot(notes.window, "pdf-after");
+        if (!shots.isEmpty()) {
+            QMetaObject::invokeMethod(notes.window, "toggleSidebar");
+            QTest::qWait(70);
+            notes.window->grabWindow().save(shots + "/sidebar-mid.png");
+            shot(notes.window, "sidebar-closed");
+        }
+        QCOMPARE(table->property("contentY").toReal(), top);   // dragging never pans the page
+        // The wheel still scrolls it.
+        const QPoint middle = view->mapToScene(QPointF(view->width() / 2, view->height() / 2)).toPoint();
+        QWheelEvent wheel(middle, notes.window->mapToGlobal(middle), QPoint(), QPoint(0, -120),
+                          Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(notes.window, &wheel);
+        QTRY_VERIFY(table->property("contentY").toReal() > top + 50);
+    }
+
     void searchesPdfBesideNote() {
         QTemporaryDir dir;
         const auto path = dir.filePath("Paper.pdf");
@@ -1707,6 +1783,8 @@ private slots:
         // The bars stay whole in a narrow pane.
         notes.window->resize(440, 820);
         QTRY_VERIFY2(board->width() < 500, qPrintable(QString::number(board->width())));
+        QTRY_COMPARE(notes.window->property("sideReveal").toReal(), 0.0);
+        QTRY_COMPARE(notes.window->property("panelReveal").toReal(), 0.0);
         for (const char *name : {"boardTools", "boardOptions", "boardHistory"}) {
             auto *bar = findInWindow<QQuickItem *>(notes.pane(), name);
             QTRY_VERIFY2(bar->isVisible() && bar->x() >= 0 && bar->x() + bar->width() <= board->width(), name);
@@ -3898,7 +3976,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_VERIFY(!sidebar->isVisible());
         QVERIFY(!statusBar->isVisible());
-        QVERIFY(!inspector->isVisible());
+        QTRY_VERIFY(!inspector->isVisible());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(sidebar->isVisible());
         QVERIFY(statusBar->isVisible());
@@ -5161,7 +5239,7 @@ private slots:
         auto *sidebar = findInWindow<QQuickItem *>(notes.window, "notesSidebar");
         QVERIFY(sidebar);
         auto selectTab = [&](const QString &id) {
-            auto *tab = findInWindow<QQuickItem *>(sidebar, "sidebarTab:" + id);
+            auto *tab = findInWindow<QQuickItem *>(notes.window, "rail" + id.left(1).toUpper() + id.mid(1));
             if (!tab || !tab->isVisible()) return false;
             QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
                               tab->mapToScene(tab->boundingRect().center()).toPoint());
@@ -5324,6 +5402,7 @@ private slots:
         notes.editor()->setProperty("cursorPosition", text.indexOf("second"));
         QTRY_COMPARE(panel->property("currentHeading").toInt(), 2);
         QTRY_VERIFY(row->y() > 0); // laid out below the HEADINGS label
+        QTRY_COMPARE(notes.window->property("panelReveal").toReal(), 1.0);
         const QPointF centre = row->mapToScene(QPointF(row->width() / 2, row->height() / 2));
         QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier, centre.toPoint());
         QTRY_COMPARE(notes.editor()->property("cursorPosition").toInt(), int(text.indexOf("## One")));
@@ -5517,7 +5596,7 @@ private slots:
         QCOMPARE(currentRows(), 1);
         // The Bookmarks view is the one place a bookmark is marked, and only
         // while it is the note that's open.
-        auto *tab = findInWindow<QQuickItem *>(sidebar, "sidebarTab:bookmarks");
+        auto *tab = findInWindow<QQuickItem *>(notes.window, "railBookmarks");
         QVERIFY(tab);
         QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier,
                           tab->mapToScene(tab->boundingRect().center()).toPoint());
@@ -5538,7 +5617,7 @@ private slots:
         QVERIFY(sidebar);
         auto *empty = findInWindow<QQuickItem *>(sidebar, "emptyVaultLabel");
         auto *count = findInWindow<QQuickItem *>(sidebar, "noteCountLabel");
-        auto *tab = findInWindow<QQuickItem *>(sidebar, "sidebarTab:files");
+        auto *tab = findInWindow<QQuickItem *>(notes.window, "railFiles");
         QVERIFY(empty && count && tab);
         QTRY_VERIFY(empty->isVisible());
         QCOMPARE(count->property("text").toString(), QString("0 notes"));
@@ -6803,7 +6882,7 @@ private slots:
         NotesWindow notes(vault.path());
         QVERIFY(notes.open(vault.filePath("Lake.md")));
         const auto shots = qEnvironmentVariable("CORVUS_SHOTS");
-        for (const char *name : {"newTabButton", "sidebarToggle", "newNoteButton", "inspectorToggle", "homeButton"}) {
+        for (const char *name : {"newTabButton", "railShowSidebar", "railNewNote", "inspectorToggle", "railHome"}) {
             auto *item = findInWindow<QQuickItem *>(notes.window, name);
             QVERIFY2(item, name);
             QTest::mouseMove(notes.window, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
@@ -9563,7 +9642,7 @@ private slots:
         QTRY_VERIFY(!sidebar->isVisible());
         QVERIFY(!statusBar->isVisible());
         QVERIFY(!topBar->isVisible());
-        QVERIFY(!inspector->isVisible());
+        QTRY_VERIFY(!inspector->isVisible());
         QCOMPARE(notes.window->property("chromeOpacity").toReal(), 0.0);
         QTRY_VERIFY(hud->isVisible());
         // Focus mode scrolls like a typewriter.
@@ -9571,10 +9650,10 @@ private slots:
 
         QTest::keyClick(notes.window, Qt::Key_Escape);
         QVERIFY(!notes.window->property("focusMode").toBool());
-        QVERIFY(sidebar->isVisible());
+        QTRY_VERIFY(sidebar->isVisible());
         QVERIFY(statusBar->isVisible());
         QVERIFY(topBar->isVisible());
-        QVERIFY(inspector->isVisible());
+        QTRY_VERIFY(inspector->isVisible());
         QTRY_COMPARE(notes.window->property("chromeOpacity").toReal(), 1.0);
         QTRY_VERIFY(!hud->isVisible());
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));

@@ -68,6 +68,9 @@ Rectangle {
         workspace: sidebar.workspace
     }
     property string view: "files"
+    // The icon rail beside the sidebar carries the views, Home and New note,
+    // so the sidebar doesn't repeat them.
+    property bool railed: false
     readonly property bool searching: view === "search"
     readonly property bool filtered: view === "files" && library !== null && library.currentTag !== ""
     readonly property bool files: view === "files" && !filtered
@@ -375,12 +378,13 @@ Rectangle {
             }
             SideButton {
                 objectName: "homeButton"
+                visible: !sidebar.railed
                 iconName: "home"; tooltip: qsTr("Home")
                 onClicked: { sidebar.workspace.openHome(); sidebar.dismissed(); }
             }
             SideButton {
                 objectName: "newNoteButton"
-                visible: sidebar.hasFolder
+                visible: sidebar.hasFolder && !sidebar.railed
                 iconName: "edit"; tooltip: sidebar.newNoteTip
                 onClicked: sidebar.createRequested(false)
             }
@@ -444,7 +448,7 @@ Rectangle {
         SidebarTabs {
             ui: sidebar.ui
             Layout.fillWidth: true
-            visible: sidebar.hasFolder
+            visible: sidebar.hasFolder && !sidebar.railed
             current: sidebar.view
             onActivated: function(id) { sidebar.activate(id); }
         }

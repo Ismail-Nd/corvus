@@ -118,9 +118,10 @@ ApplicationWindow {
     // is kept for when the window widens again.
     readonly property bool sidebarFloats: width < theme.s(820)
     readonly property int sideWidth: Math.min(Math.max(theme.s(200), sidebarSize), width * (sidebarFloats ? 0.5 : 0.36))
-    // The icon rail stands in for the sidebar while it is hidden.
-    readonly property bool railShown: !sidebarShown && !chromeHidden && !focusMode && workspace.folderPath !== ""
-    readonly property int sidebarInlineWidth: (railShown ? theme.s(48) + theme.islandGap : 0)
+    // The icon rail stays at the window's edge, open sidebar or not.
+    readonly property bool railShown: !chromeHidden && !focusMode && workspace.folderPath !== ""
+    readonly property int railWidth: theme.s(48)
+    readonly property int sidebarInlineWidth: (railShown ? railWidth + theme.islandGap : 0)
         + (sidebarFloats || !sidebarVisible || chromeHidden ? 0 : sideWidth + theme.islandGap)
     readonly property int listWidth: theme.s(248)
     readonly property int deskWidth: width - 2 * theme.islandGap - sidebarInlineWidth
@@ -141,6 +142,12 @@ ApplicationWindow {
     readonly property bool sidebarShown: !chromeHidden && (sidebarFloats ? sidebarOverlayOpen : sidebarVisible)
     readonly property bool panelShown: !homeActive && !chromeHidden && (panelFloats ? panelOverlayOpen : inspectorVisible)
     onSidebarFloatsChanged: sidebarOverlayOpen = false
+    // The sidebar and right panel slide open and shut rather than jump:
+    // 0 is closed, 1 is open. Docked, the editor narrows along with them.
+    property real sideReveal: sidebarShown ? 1 : 0
+    Behavior on sideReveal { NumberAnimation { duration: window.sidebarShown ? theme.enterDuration : theme.exitDuration; easing.type: Easing.OutCubic } }
+    property real panelReveal: panelShown ? 1 : 0
+    Behavior on panelReveal { NumberAnimation { duration: window.panelShown ? theme.enterDuration : theme.exitDuration; easing.type: Easing.OutCubic } }
     onPanelFloatsChanged: panelOverlayOpen = false
     function toggleSidebar() {
         focusMode = false;
@@ -698,17 +705,20 @@ ApplicationWindow {
 
         RowLayout {
             anchors.fill: parent
-            spacing: theme.islandGap
+            spacing: 0
             IconRail {
+                id: rail
                 ui: theme
                 host: window
                 visible: window.railShown
                 Layout.fillHeight: true
                 Layout.preferredWidth: width
+                Layout.rightMargin: theme.islandGap
             }
             Item {
-                visible: window.sidebarShown && !window.sidebarFloats
-                Layout.preferredWidth: window.sideWidth
+                visible: window.sideReveal > 0 && !window.sidebarFloats
+                Layout.preferredWidth: window.sideWidth * window.sideReveal
+                Layout.rightMargin: theme.islandGap * window.sideReveal
                 Layout.fillHeight: true
                 MouseArea {
                     id: resize
@@ -750,6 +760,7 @@ ApplicationWindow {
             Item {
                 visible: window.listShown && !window.listFloats
                 Layout.preferredWidth: window.listWidth
+                Layout.rightMargin: theme.islandGap
                 Layout.fillHeight: true
             }
             PaneContainer {
@@ -760,8 +771,9 @@ ApplicationWindow {
                 Layout.fillHeight: true
             }
             Item {
-                visible: window.panelShown && !window.panelFloats
-                Layout.preferredWidth: theme.inspectorWidth
+                visible: window.panelReveal > 0 && !window.panelFloats
+                Layout.preferredWidth: theme.inspectorWidth * window.panelReveal
+                Layout.leftMargin: theme.islandGap * window.panelReveal
                 Layout.fillHeight: true
             }
         }
@@ -781,23 +793,39 @@ ApplicationWindow {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             opacity: window.chromeOpacity
-            Behavior on x { NumberAnimation { duration: theme.enterDuration; easing.type: Easing.OutCubic } }
+            // The content keeps its full width and slides in as the island
+            // widens, so nothing reflows while it opens.
+            default property alias content: inner.data
+            property real fullWidth: width
+            property bool fromRight: false
+            Item {
+                anchors.fill: parent
+                anchors.margins: 1
+                clip: true
+                Item {
+                    id: inner
+                    width: Math.max(0, parent.parent.fullWidth - 2)
+                    height: parent.height
+                    x: parent.parent.fromRight ? 0 : parent.width - width
+                }
+            }
         }
         SideIsland {
             id: sidebarIsland
             objectName: "sidebarIsland"
             anchors.left: parent.left
-            width: window.sideWidth
+            anchors.leftMargin: window.railShown ? window.railWidth + theme.islandGap : 0
+            fullWidth: window.sideWidth
+            width: window.sideWidth * window.sideReveal
             color: window.sidebarFloats ? theme.islandFill : theme.sidebarFill
             z: window.sidebarFloats || window.listOverlayOpen ? 11 : 0
-            visible: window.sidebarShown
+            visible: window.sideReveal > 0
             SidebarArt {
                 ui: theme
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.margins: 1
-                height: theme.barHeight + theme.fieldHeight + theme.viewTabsHeight
+                height: theme.barHeight + theme.fieldHeight + (window.railShown ? 0 : theme.viewTabsHeight)
             }
             NotesSidebar {
                 id: sidebar
@@ -807,8 +835,8 @@ ApplicationWindow {
                 library: window.library
                 current: window.current
                 anchors.fill: parent
-                anchors.margins: 1
                 color: "transparent"
+                railed: window.railShown
                 noteListOpen: window.listShown
                 onToggleNoteList: window.toggleNoteList()
                 onSettingsRequested: window.runCommand("settings")
@@ -854,9 +882,11 @@ ApplicationWindow {
             id: rightIsland
             objectName: "rightIsland"
             anchors.right: parent.right
-            width: Math.min(theme.inspectorWidth, window.width - theme.s(64))
+            fullWidth: Math.min(theme.inspectorWidth, window.width - theme.s(64))
+            fromRight: true
+            width: fullWidth * window.panelReveal
             z: window.panelFloats ? 11 : 0
-            visible: window.panelShown
+            visible: window.panelReveal > 0
             RightPanel {
                 id: inspector
                 objectName: "inspector"
@@ -866,7 +896,6 @@ ApplicationWindow {
                 pane: window.activePane
                 folderPath: window.workspace.folderPath
                 anchors.fill: parent
-                anchors.margins: 1
                 color: "transparent"
                 onOpenUrl: function(url) { window.lastFocus = null; window.workspace.openFile(url); }
                 onOpenAt: function(url, position, newTab) { window.openAt(url, position, 0, newTab); }

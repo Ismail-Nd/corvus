@@ -60,7 +60,10 @@ Item {
                  x: cell ? (table.contentX - cell.x) / reader.renderScale : 0,
                  y: cell ? (table.contentY - cell.y) / reader.renderScale : 0 };
     }
-    onWidthChanged: if (ready && fitting) fit()
+    // Refit once a window resize pauses: re-rendering every page for each
+    // pixel of a drag made resizing stutter.
+    onWidthChanged: if (ready && fitting) refit.restart()
+    Timer { id: refit; interval: 90; onTriggered: if (root.ready && root.fitting) root.fit() }
     onReadyChanged: if (ready) Qt.callLater(restore)
     function restore() {
         if (!ready) return;
@@ -82,11 +85,78 @@ Item {
         value: root.table ? (root.table.contentWidth - root.width) / 2 + root.table.x : 0
         restoreMode: Binding.RestoreNone
     }
+    // Like a browser's PDF viewer: dragging selects text and never pans the
+    // page; the wheel and touchpad scroll it. A dragging Flickable took every
+    // drag that went down a line, so text could only be selected sideways.
+    Binding {
+        target: root.table || null
+        property: "interactive"
+        value: false
+        when: !!root.table
+    }
+    property real wheelTarget: -1
+    function scrollBy(dx, dy, smooth) {
+        const t = table;
+        if (!t) return;
+        const maxY = Math.max(t.originY, t.originY + t.contentHeight - t.height);
+        const maxX = Math.max(t.originX, t.originX + t.contentWidth - t.width);
+        if (dx && !fitting)
+            t.contentX = Math.max(t.originX, Math.min(maxX, t.contentX + dx));
+        if (!dy) return;
+        const from = smooth && wheelTarget >= 0 ? wheelTarget : t.contentY;
+        const to = Math.max(t.originY, Math.min(maxY, from + dy));
+        if (smooth) {
+            wheelTarget = to;
+            glide.running = true;
+        } else {
+            wheelTarget = -1;
+            glide.running = false;
+            t.contentY = to;
+        }
+    }
+    FrameAnimation {
+        id: glide
+        onTriggered: {
+            const t = root.table;
+            if (!t || root.wheelTarget < 0) { running = false; return; }
+            const gap = root.wheelTarget - t.contentY;
+            if (Math.abs(gap) < 0.5) {
+                t.contentY = root.wheelTarget;
+                root.wheelTarget = -1;
+                running = false;
+                return;
+            }
+            // Ease out over ~120 ms regardless of the frame rate.
+            t.contentY += gap * (1 - Math.exp(-frameTime / 0.045));
+        }
+    }
+    WheelHandler {
+        target: null
+        acceptedModifiers: Qt.NoModifier
+        onWheel: event => {
+            const pixels = event.pixelDelta;
+            if (pixels.x || pixels.y)
+                root.scrollBy(-pixels.x, -pixels.y, false);
+            else
+                root.scrollBy(-event.angleDelta.x / 120 * 60, -event.angleDelta.y / 120 * 100, true);
+            event.accepted = true;
+        }
+    }
+    WheelHandler {
+        target: null
+        acceptedModifiers: Qt.ShiftModifier
+        onWheel: event => {
+            root.scrollBy(-(event.angleDelta.y || event.angleDelta.x) / 120 * 60, 0, false);
+            event.accepted = true;
+        }
+    }
     PdfDocument { id: pdf }
     PdfMultiPageView {
         id: reader
         anchors.fill: parent
         clip: true
         document: pdf
+        // Show that the page text can be selected.
+        HoverHandler { cursorShape: Qt.IBeamCursor }
     }
 }

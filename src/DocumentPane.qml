@@ -1906,7 +1906,9 @@ Item {
                 y: chips.y + (chips.visible ? chips.height + win.ui.gap12 - decorations.foldedHeight : 0)
                 readOnly: graphLayer.active || win.viewMode === "read"
                 width: win.editorWidth
-                height: Math.max(editorFlick.height - y - 96, implicitHeight + 20)
+                // contentHeight is the cached layout height; reading implicitHeight
+                // here re-ran the layout mid-binding while the width animated.
+                height: Math.max(editorFlick.height - y - 96, contentHeight + topPadding + bottomPadding + 20)
                 text: ""
                 textFormat: TextEdit.PlainText
                 wrapMode: TextEdit.Wrap

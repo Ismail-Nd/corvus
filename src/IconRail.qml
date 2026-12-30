@@ -2,14 +2,17 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The slim column of icons that stands in for the sidebar while it is hidden,
-// so the vault's places stay one click away: files, search, tags, bookmarks,
-// the graph and Home, with Sync and Settings at the foot.
+// The slim column of icons at the window's edge, always there like
+// Obsidian's ribbon or VS Code's activity bar, so nothing moves when the
+// sidebar opens or closes: the sidebar toggle, its four views (the open one
+// lit; clicking it again folds the sidebar), New note, Home and the graph,
+// with Sync and Settings at the foot.
 Island {
     id: rail
     objectName: "iconRail"
     required property var host
     readonly property var sync: host.vaultSync
+    readonly property string openView: host.sidebarShown && host.sidebarView ? host.sidebarView.view : ""
     color: ui.sidebarFill
     width: ui.s(48)
 
@@ -22,9 +25,19 @@ Island {
         iconColor: rail.ui.text
         fillScale: rail.ui.light ? 0.7 : 1
     }
-    function openView(id) {
-        rail.host.showSidebar();
-        Qt.callLater(() => rail.host.sidebarView.activate(id));
+    component ViewButton: RailButton {
+        required property string view
+        objectName: "rail" + view.charAt(0).toUpperCase() + view.slice(1)
+        checkedLook: rail.openView === view
+        onClicked: rail.showView(view)
+    }
+    function showView(id) {
+        if (openView === id) {
+            host.toggleSidebar();
+            return;
+        }
+        host.showSidebar();
+        host.sidebarView.activate(id);
     }
 
     ColumnLayout {
@@ -35,18 +48,18 @@ Island {
         RailButton {
             objectName: "railShowSidebar"
             iconName: "sidebar"
-            tooltip: qsTr("Show sidebar (Ctrl+\\)")
-            onClicked: rail.host.showSidebar()
+            tooltip: rail.host.sidebarShown ? qsTr("Hide sidebar (Ctrl+\\)") : qsTr("Show sidebar (Ctrl+\\)")
+            onClicked: rail.host.toggleSidebar()
         }
         Rectangle { Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: rail.ui.s(20); Layout.preferredHeight: 1; color: rail.ui.hairline }
-        RailButton { objectName: "railFiles"; iconName: "folder"; tooltip: qsTr("Files"); onClicked: rail.openView("files") }
-        RailButton { objectName: "railSearch"; iconName: "search"; tooltip: qsTr("Search (Ctrl+Shift+F)"); onClicked: rail.openView("search") }
-        RailButton { objectName: "railTags"; iconName: "hash"; tooltip: qsTr("Tags"); onClicked: rail.openView("tags") }
-        RailButton { objectName: "railBookmarks"; iconName: "star"; tooltip: qsTr("Bookmarks"); onClicked: rail.openView("bookmarks") }
+        ViewButton { view: "files"; iconName: "folder"; tooltip: qsTr("Files") }
+        ViewButton { view: "search"; iconName: "search"; tooltip: qsTr("Search (Ctrl+Shift+F)") }
+        ViewButton { view: "tags"; iconName: "hash"; tooltip: qsTr("Tags") }
+        ViewButton { view: "bookmarks"; iconName: "star"; tooltip: qsTr("Bookmarks") }
         Rectangle { Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: rail.ui.s(20); Layout.preferredHeight: 1; color: rail.ui.hairline }
-        RailButton { objectName: "railGraph"; iconName: "link"; tooltip: qsTr("Graph (Ctrl+G)"); onClicked: rail.host.commandRegistry.run("open-graph") }
-        RailButton { objectName: "railHome"; iconName: "home"; tooltip: qsTr("Home (Ctrl+Shift+H)"); onClicked: rail.host.commandRegistry.run("home") }
         RailButton { objectName: "railNewNote"; iconName: "file-plus"; tooltip: qsTr("New note"); onClicked: rail.host.commandRegistry.run("new-note") }
+        RailButton { objectName: "railHome"; iconName: "home"; tooltip: qsTr("Home (Ctrl+Shift+H)"); onClicked: rail.host.commandRegistry.run("home") }
+        RailButton { objectName: "railGraph"; iconName: "link"; tooltip: qsTr("Graph (Ctrl+G)"); onClicked: rail.host.commandRegistry.run("open-graph") }
         Item { Layout.fillHeight: true }
         RailButton {
             objectName: "railSync"

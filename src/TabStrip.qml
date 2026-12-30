@@ -128,7 +128,8 @@ Rectangle {
 
         BarButton {
             objectName: "sidebarToggle"
-            visible: strip.lead
+            // The icon rail has the sidebar button whenever it is shown.
+            visible: strip.lead && !(strip.host && strip.host.railShown)
             iconName: "sidebar"
             checkedLook: false
             tooltip: strip.sidebarOpen ? qsTr("Hide sidebar (Ctrl+\\)") : qsTr("Show sidebar (Ctrl+\\)")
