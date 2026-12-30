@@ -68,6 +68,8 @@ struct NoteIndex {
     // #Linux kernel. -1 when none does.
     static int findHeading(const QList<MarkdownMetadata::Heading> &headings, const QString &anchor);
     static QVariantMap pdfLink(const QString &target, const QString &source, const QString &root, bool wiki);
+    // page, start, end and color from a "page=3&chars=120-184&color=yellow" fragment.
+    static QVariantMap pdfFragment(const QString &fragment);
     static bool inside(const QString &root, const QString &path);
 
 private:

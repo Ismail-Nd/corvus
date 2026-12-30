@@ -461,10 +461,32 @@ QVariantMap NoteIndex::pdfLink(const QString &target, const QString &source, con
             path = vaultPath;
     }
     const QFileInfo file(path);
-    const auto fragment = url.fragment();
-    const int page = fragment.startsWith("page=") ? qMax(0, fragment.mid(5).toInt()) : 0;
-    return {{"url", QUrl::fromLocalFile(path)}, {"name", file.fileName()}, {"path", path},
-            {"page", page}, {"exists", file.isFile()}};
+    QVariantMap link = pdfFragment(wiki ? target.section('#', 1).section('|', 0, 0) : url.fragment());
+    link.insert("url", QUrl::fromLocalFile(path));
+    link.insert("name", file.fileName());
+    link.insert("path", path);
+    link.insert("exists", file.isFile());
+    return link;
+}
+
+QVariantMap NoteIndex::pdfFragment(const QString &fragment) {
+    int page = 0, start = 0, end = 0;
+    QString color;
+    for (const auto &part : fragment.split('&', Qt::SkipEmptyParts)) {
+        const auto key = part.section('=', 0, 0).trimmed();
+        const auto value = part.section('=', 1).trimmed();
+        if (key == "page") {
+            page = qMax(0, value.toInt());
+        } else if (key == "chars") {
+            start = qMax(0, value.section('-', 0, 0).toInt());
+            end = qMax(start, value.section('-', 1, 1).toInt());
+        } else if (key == "color") {
+            static const QRegularExpression name("^[A-Za-z]{1,16}$");
+            if (name.match(value).hasMatch())
+                color = value.toLower();
+        }
+    }
+    return {{"page", page}, {"start", start}, {"end", end}, {"color", color}};
 }
 
 QString NoteIndex::resolve(QString target, const QString &source, bool wiki) const {

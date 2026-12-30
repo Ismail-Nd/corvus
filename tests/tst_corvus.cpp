@@ -51,6 +51,10 @@
 #include "coverrenderer.h"
 #include "graphitem.h"
 #include "referenceimage.h"
+#ifdef CORVUS_PDF
+#include "pdftext.h"
+#endif
+#include "noteindex.h"
 #include "workspace.h"
 #include "snapshots.h"
 #include "templates.h"
@@ -1540,6 +1544,120 @@ private slots:
         QTRY_VERIFY(!view->property("fitting").toBool());
     }
 
+#ifdef CORVUS_PDF
+    // A passage is a character range: links name it, notes that cite it show
+    // as highlights, and a link opens the PDF at it.
+    void citesPdfPassages() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Paper.pdf");
+        {
+            QPdfWriter writer(path);
+            QPainter painter(&writer);
+            QFont font = painter.font();
+            font.setPointSize(28);
+            painter.setFont(font);
+            painter.drawText(200, 1200, "river bank and the long meadow beyond");
+            painter.drawText(200, 1800, "a second line of quiet words");
+            QVERIFY(writer.newPage());
+            painter.drawText(200, 1200, "second page");
+        }
+        // Glyph boxes on one line become one band; the next line its own.
+        const auto bands = PdfText::lineBands({QRectF(0, 0, 5, 10), QRectF(5, 1, 5, 9), QRectF(0, 14, 5, 10)});
+        QCOMPARE(bands.size(), 2);
+        QCOMPARE(bands.first(), QRectF(0, 0, 10, 10));
+
+        PdfText text;
+        text.setSource(QUrl::fromLocalFile(path));
+        const auto picked = text.select(0, QPointF(24, 72), QPointF(550, 76));
+        QVERIFY(picked.value("text").toString().contains("meadow beyond"));
+        const int start = picked.value("start").toInt(), end = picked.value("end").toInt();
+        QVERIFY(end > start);
+        QCOMPARE(text.range(0, start, end).value("text").toString(), picked.value("text").toString());
+        QCOMPARE(picked.value("bands").toList().size(), 1);
+
+        const auto fragment = NoteIndex::pdfFragment("page=3&chars=12-40&color=green");
+        QCOMPARE(fragment.value("page").toInt(), 3);
+        QCOMPARE(fragment.value("start").toInt(), 12);
+        QCOMPARE(fragment.value("end").toInt(), 40);
+        QCOMPARE(fragment.value("color").toString(), QString("green"));
+        const auto link = NoteIndex::pdfLink("Paper.pdf#page=2&chars=3-9|Paper, p. 2", dir.filePath("Field.md"), dir.path(), true);
+        QCOMPARE(link.value("page").toInt(), 2);
+        QCOMPARE(link.value("end").toInt(), 9);
+        QVERIFY(link.value("exists").toBool());
+
+        const QString cited = "Intro\n\n> the long meadow\n> — [[Paper.pdf#page=1&chars=%1-%2&color=blue|Paper, p. 1]]\n\n"
+                              "See [this](Paper.pdf#page=1&chars=0-4) and [[Other.pdf#page=1&chars=1-2]].\n";
+        const auto found = PdfText::findCitations(cited.arg(start).arg(end), dir.filePath("Field.md"), path, dir.path());
+        QCOMPARE(found.size(), 2);
+        QCOMPARE(found.first().toMap().value("quote").toString(), QString("the long meadow"));
+        QCOMPARE(found.first().toMap().value("color").toString(), QString("blue"));
+
+        // In the app: select, quote, highlight, then follow a link back.
+        const auto note = dir.filePath("Field.md");
+        writeFile(note, "Field\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(note);
+        QVERIFY(editor);
+        auto *workspace = workspaceOf(notes);
+        workspace->openReference(QUrl::fromLocalFile(path));
+        QTRY_VERIFY(notes.pane()->property("ready").toBool());
+        auto *pane = notes.pane();
+        auto *view = findInWindow<QQuickItem *>(notes.window, "pdfReference");
+        QTRY_VERIFY(view->property("initialized").toBool());
+        QTest::qWait(300);
+        for (int y = 20; y < 260 && !view->property("picked").value<QVariantMap>().size(); y += 6) {
+            const QPoint a = view->mapToScene(QPointF(view->width() * 0.05, y)).toPoint();
+            const QPoint b = view->mapToScene(QPointF(view->width() * 0.9, y + 4)).toPoint();
+            QTest::mousePress(notes.window, Qt::LeftButton, Qt::NoModifier, a);
+            for (int i = 1; i <= 10; ++i) QTest::mouseMove(notes.window, a + (b - a) * i / 10);
+            QTest::mouseRelease(notes.window, Qt::LeftButton, Qt::NoModifier, b);
+            QTest::qWait(50);
+        }
+        const auto selection = view->property("picked").toMap();
+        QVERIFY(!selection.isEmpty());
+        QVERIFY(!selection.value("bands").toList().isEmpty());
+        auto *bar = findInWindow<QQuickItem *>(notes.window, "pdfSelectionBar");
+        QTRY_VERIFY(bar && bar->isVisible());
+        const QString shots = qEnvironmentVariable("CORVUS_PROBE_DIR");
+        if (!shots.isEmpty()) notes.window->grabWindow().save(shots + "/cite-selection.png");
+        pane->setProperty("markColor", "green");
+        QMetaObject::invokeMethod(pane, "quote");
+        const QString chars = QString("chars=%1-%2&color=green").arg(selection.value("start").toInt())
+                                  .arg(selection.value("end").toInt());
+        QTRY_VERIFY(editor->property("text").toString().contains(chars));
+        QTRY_COMPARE(view->property("marks").toList().size(), 1);
+
+        // Highlight writes "Paper (highlights).md" beside the PDF.
+        for (int y = 20; y < 260 && !view->property("picked").value<QVariantMap>().size(); y += 6) {
+            const QPoint a = view->mapToScene(QPointF(view->width() * 0.05, y)).toPoint();
+            const QPoint b = view->mapToScene(QPointF(view->width() * 0.9, y + 4)).toPoint();
+            QTest::mousePress(notes.window, Qt::LeftButton, Qt::NoModifier, a);
+            for (int i = 1; i <= 10; ++i) QTest::mouseMove(notes.window, a + (b - a) * i / 10);
+            QTest::mouseRelease(notes.window, Qt::LeftButton, Qt::NoModifier, b);
+            QTest::qWait(50);
+        }
+        QVERIFY(!view->property("picked").toMap().isEmpty());
+        QMetaObject::invokeMethod(pane, "highlight");
+        const auto highlights = dir.filePath("Paper (highlights).md");
+        QTRY_VERIFY(QFileInfo::exists(highlights));
+        QVERIFY(readFile(highlights).contains("[[Paper.pdf#page=1&chars="));
+        // The saved highlight is found by the scan and drawn on the page.
+        QTRY_VERIFY(view->property("marks").toList().size() >= 2);
+        auto *marks = findInWindow<QQuickItem *>(notes.window, "pdfMarks");
+        QVERIFY(marks);
+        QTRY_VERIFY(std::any_of(marks->childItems().begin(), marks->childItems().end(),
+                                [](QQuickItem *band) { return band->isVisible() && band->width() > 20; }));
+        if (!shots.isEmpty()) { QTest::qWait(300); notes.window->grabWindow().save(shots + "/cite-marks.png"); }
+
+        // A link to the passage opens the PDF there and flashes it.
+        const auto back = workspace->pdfLink("Paper.pdf#page=2&chars=0-6|Paper, p. 2", QUrl::fromLocalFile(note), true);
+        QMetaObject::invokeMethod(notes.window, "openPdf", Q_ARG(QVariant, back));
+        QTRY_COMPARE(view->property("flashPage").toInt(), 1);
+        QVERIFY(!view->property("flashBands").toList().isEmpty());
+    }
+#endif
+
     // F2 and the palette's Rename note both name the open note in place.
     void renamesTheOpenNote() {
         QTemporaryDir dir;
@@ -2781,6 +2899,9 @@ private slots:
         CoverRenderer::registerTypes();
         qmlRegisterType<GraphItem>("Corvus.Editor", 1, 0, "GraphItem");
         qmlRegisterType<ReferenceImage>("Corvus.Editor", 1, 0, "ReferenceImage");
+#ifdef CORVUS_PDF
+        qmlRegisterType<PdfText>("Corvus.Editor", 1, 0, "PdfText");
+#endif
         QCoreApplication::setApplicationVersion(QStringLiteral("1.2.3-test"));
         QStandardPaths::setTestModeEnabled(true);
         QVERIFY(m_settingsDirectory.isValid());

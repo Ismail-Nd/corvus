@@ -32,9 +32,48 @@ Item {
     function quote() {
         if (canQuote) quoteSelection(pdf ? view.selectedText : "", pdf ? view.selectionPage + 1 : 0);
     }
+    function cleanText(text) {
+        return text.replace(/[-\u00ad][ \t]*[\r\n\u2028\u2029]+\s*/g, "").replace(/\s+/g, " ").trim();
+    }
+    // The colour new quotes and highlights take, kept between sessions.
+    function colorName(name) {
+        return { yellow: qsTr("Yellow"), green: qsTr("Green"), blue: qsTr("Blue"),
+                 pink: qsTr("Pink"), purple: qsTr("Purple") }[name] || name;
+    }
+    property string markColor: String(document.uiState("pdfMarkColor", "yellow"))
+    onMarkColorChanged: document.setUiState("pdfMarkColor", markColor)
+    // A link to the selected characters:
+    // [[Paper.pdf#page=3&chars=120-184&color=yellow|Paper, p. 3]].
+    function passageLink(picked) {
+        const source = host.workspace.referenceSource(document.fileUrl);
+        const page = picked.page + 1;
+        const fragment = "#page=" + page + "&chars=" + picked.start + "-" + picked.end + "&color=" + markColor;
+        const label = qsTr("%1, p. %2").arg(source.name.replace(/\.pdf$/i, "")).arg(page);
+        return source.wiki ? "[[" + source.wiki + fragment + "|" + label.replace(/[\[\]|]/g, "") + "]]"
+            : "[" + label.replace(/([\\\[\]])/g, "\\$1") + "](" + source.url + fragment + ")";
+    }
+    function copyLink() {
+        if (!pdf || !ready || !view.picked) return;
+        document.copyText(passageLink(view.picked));
+        host.showToast(qsTr("Link to page %1 copied").arg(view.picked.page + 1));
+    }
+    function highlight() {
+        if (!pdf || !ready || !view.picked) return;
+        const picked = view.picked;
+        const clean = cleanText(picked.text);
+        const path = view.appendHighlight("> " + clean + "\n> — " + passageLink(picked));
+        if (!path) {
+            host.showToast(qsTr("Could not save the highlight"));
+            return;
+        }
+        const name = path.split("/").pop();
+        view.addMark({ page: picked.page + 1, start: picked.start, end: picked.end, color: markColor,
+                       note: path, url: "file://" + path, noteName: name.replace(/\.md$/i, ""), quote: clean });
+        view.clearSelection();
+        host.showToast(qsTr("Highlighted in %1").arg(name.replace(/\.md$/i, "")));
+    }
     function quoteSelection(text, page) {
-        const clean = text.replace(/[-\u00ad][ \t]*[\r\n\u2028\u2029]+\s*/g, "")
-                          .replace(/\s+/g, " ").trim();
+        const clean = cleanText(text);
         if (pdf && !clean) return;
         activate();
         const note = host.paneContainer.quoteTarget(pane);
@@ -43,12 +82,31 @@ Item {
             return;
         }
         const source = host.workspace.referenceSource(document.fileUrl);
+        const picked = pdf && view.picked && view.picked.page + 1 === page ? view.picked : null;
+        if (picked) {
+            note.insertReference("> " + clean + "\n> — " + passageLink(picked), source);
+            view.addMark({ page: page, start: picked.start, end: picked.end, color: markColor,
+                           note: note.backend.fileUrl.toString().replace(/^file:\/\//, ""),
+                           url: note.backend.fileUrl, noteName: note.noteName || "", quote: clean });
+            view.clearSelection();
+            host.showToast(qsTr("Quoted page %1").arg(page));
+            return;
+        }
         const fragment = pdf ? "#page=" + page : "";
         const label = pdf ? qsTr("%1, p. %2").arg(source.name).arg(page) : source.name;
         const link = source.wiki ? "[[" + source.wiki + fragment + "]]"
             : "[" + label.replace(/([\\\[\]])/g, "\\$1") + "](" + source.url + fragment + ")";
         note.insertReference(pdf ? "> " + clean + "\n> — " + link : "!" + link + "\n" + source.name, source);
         host.showToast(pdf ? qsTr("Quoted page %1").arg(page) : qsTr("Quoted %1").arg(source.name));
+    }
+    // Opens at a passage a note links to and flashes it.
+    property var pendingPassage: null
+    function goToPassage(number, start, end) {
+        pendingPassage = { page: number, start: start, end: end };
+        if (ready && view.initialized) {
+            view.goToPassage(Math.min(number, view.pages) - 1, start, end);
+            pendingPassage = null;
+        }
     }
     property int pendingPage: 0
     function goToPage(number) {
@@ -61,7 +119,8 @@ Item {
     Connections {
         target: pane.pdf ? pane.view : null
         function onInitializedChanged() {
-            if (pane.pendingPage) pane.goToPage(pane.pendingPage);
+            if (pane.pendingPassage) pane.goToPassage(pane.pendingPassage.page, pane.pendingPassage.start, pane.pendingPassage.end);
+            else if (pane.pendingPage) pane.goToPage(pane.pendingPage);
         }
     }
     function requestClose() { savePosition(); host.finishTabClose(index); }
@@ -80,6 +139,8 @@ Item {
             document.setUiState(stateKey, JSON.stringify(view.position()));
     }
     onVisibleChanged: {
+        // Notes may have cited this PDF since it was last on screen.
+        if (visible && pdf && ready) view.rescan();
         if (visible && host.workspace.activeIndex === index) focusEditor();
         else savePosition();
     }
@@ -96,7 +157,16 @@ Item {
         onLoaded: {
             let saved = {};
             try { saved = JSON.parse(pane.document.uiState(pane.stateKey, "{}")); } catch (_) {}
+            if (pane.pdf) item.vault = Qt.binding(() => pane.host.workspace.folderPath);
             item.open(pane.document.fileUrl, saved);
+        }
+    }
+    Connections {
+        target: pane.pdf ? pane.view : null
+        function onMarkTapped(mark, at) {
+            markCard.citations = pane.view.citing(mark);
+            markCard.at = pane.mapFromItem(pane.view, at);
+            markCard.open();
         }
     }
     TapHandler {
@@ -213,6 +283,85 @@ Item {
         iconColor: pane.ui.text
         iconSize: pane.ui.iconSize
     }
+    // The notes that cite a highlighted passage; a click opens one there.
+    Popup {
+        id: markCard
+        objectName: "pdfCitations"
+        property var citations: []
+        property point at
+        x: Math.max(pane.ui.gap8, Math.min(pane.width - width - pane.ui.gap8, at.x - width / 2))
+        y: at.y + pane.ui.gap16 + height < pane.height ? at.y + pane.ui.gap16 : Math.max(0, at.y - height - pane.ui.gap16)
+        width: Math.min(pane.width - pane.ui.gap16, pane.ui.s(340))
+        padding: pane.ui.gap6
+        background: Rectangle {
+            color: pane.ui.floating
+            border.color: pane.ui.outline
+            radius: pane.ui.radiusCard
+        }
+        contentItem: Column {
+            spacing: 2
+            Label {
+                width: parent.width
+                leftPadding: pane.ui.gap8
+                topPadding: pane.ui.gap4
+                bottomPadding: pane.ui.gap4
+                text: qsTr("Cited in")
+                color: pane.ui.muted
+                font.family: pane.ui.uiFont
+                font.pixelSize: pane.ui.small
+            }
+            Repeater {
+                model: markCard.citations
+                delegate: ItemDelegate {
+                    required property var modelData
+                    objectName: "pdfCitation"
+                    width: parent.width
+                    padding: pane.ui.gap8
+                    background: Rectangle {
+                        radius: pane.ui.radiusCard - 2
+                        color: parent.hovered ? Qt.rgba(pane.ui.text.r, pane.ui.text.g, pane.ui.text.b, 0.08) : "transparent"
+                    }
+                    contentItem: Row {
+                        spacing: pane.ui.gap8
+                        Rectangle {
+                            width: 4
+                            height: parent.height
+                            radius: 2
+                            color: pane.pdf && pane.view ? pane.view.colorOf(modelData.color) : "transparent"
+                        }
+                        Column {
+                            width: parent.width - pane.ui.gap8 - 4
+                            spacing: 2
+                            Label {
+                                width: parent.width
+                                text: modelData.noteName
+                                elide: Text.ElideRight
+                                color: pane.ui.text
+                                font.family: pane.ui.uiFont
+                                font.pixelSize: pane.ui.body
+                            }
+                            Label {
+                                width: parent.width
+                                visible: text.length > 0
+                                text: modelData.quote || modelData.text || ""
+                                maximumLineCount: 2
+                                wrapMode: Text.Wrap
+                                elide: Text.ElideRight
+                                color: pane.ui.muted
+                                font.family: pane.ui.uiFont
+                                font.pixelSize: pane.ui.small
+                            }
+                        }
+                    }
+                    onClicked: {
+                        markCard.close();
+                        if (modelData.position >= 0) pane.host.openAt(modelData.url, modelData.position, modelData.length);
+                        else pane.host.workspace.openFile(modelData.url);
+                    }
+                }
+            }
+        }
+    }
     component QuoteButton: Tool {
         iconName: "quote"
         tooltip: qsTr("Quote to note")
@@ -224,16 +373,58 @@ Item {
         onAtChanged: { settled = false; delay.restart(); }
         property bool settled: false
         Timer { id: delay; interval: 300; onTriggered: parent.settled = true }
+        objectName: "pdfSelectionBar"
         visible: pane.pdf && pane.canQuote && settled && !pane.host.chromeHidden
                  && at.y >= 0 && at.y < pane.height
-        width: floating.width + pane.ui.gap8
-        height: width
-        x: Math.max(0, Math.min(pane.width - width, loader.x + at.x - width / 2))
+        width: selectionTools.implicitWidth + pane.ui.gap8 * 2
+        height: floating.height + pane.ui.gap8
+        x: Math.max(pane.ui.gap8, Math.min(pane.width - width - pane.ui.gap8, loader.x + at.x - width / 2))
         y: loader.y + at.y + (at.y + height + pane.ui.gap16 < loader.height ? pane.ui.gap8 : -height - pane.ui.gap16)
         color: pane.ui.floating
         border.color: pane.ui.outline
         radius: pane.ui.radiusCard
-        QuoteButton { id: floating; anchors.centerIn: parent }
+        Row {
+            id: selectionTools
+            anchors.centerIn: parent
+            spacing: pane.ui.gap4
+            Repeater {
+                model: ["yellow", "green", "blue", "pink", "purple"]
+                delegate: Item {
+                    required property string modelData
+                    width: pane.ui.s(22)
+                    height: floating.height
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: pane.ui.s(16)
+                        height: width
+                        radius: width / 2
+                        color: pane.pdf && pane.view ? pane.view.colorOf(modelData) : "transparent"
+                        border.width: pane.markColor === modelData ? 2 : 0
+                        border.color: pane.ui.text
+                    }
+                    TapHandler { onTapped: pane.markColor = modelData }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    ToolTip.visible: hover.hovered
+                    ToolTip.text: pane.colorName(modelData)
+                    ToolTip.delay: 450
+                    HoverHandler { id: hover }
+                }
+            }
+            Rectangle { width: 1; height: pane.ui.s(20); anchors.verticalCenter: parent.verticalCenter; color: pane.ui.outline }
+            QuoteButton { id: floating }
+            Tool {
+                objectName: "pdfCopyLink"
+                iconName: "link"
+                tooltip: qsTr("Copy link to passage")
+                onClicked: pane.copyLink()
+            }
+            Tool {
+                objectName: "pdfHighlight"
+                iconName: "marker"
+                tooltip: qsTr("Highlight")
+                onClicked: pane.highlight()
+            }
+        }
     }
     Island {
         ui: pane.ui

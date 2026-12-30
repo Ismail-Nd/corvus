@@ -40,6 +40,9 @@
 #include "coverrenderer.h"
 #include "graphitem.h"
 #include "referenceimage.h"
+#ifdef CORVUS_PDF
+#include "pdftext.h"
+#endif
 #include "cli.h"
 #include "systemtheme.h"
 #include "translator.h"
@@ -134,6 +137,9 @@ int main(int argc, char *argv[]) {
     CoverRenderer::registerTypes();
     qmlRegisterType<GraphItem>("Corvus.Editor", 1, 0, "GraphItem");
     qmlRegisterType<ReferenceImage>("Corvus.Editor", 1, 0, "ReferenceImage");
+#ifdef CORVUS_PDF
+    qmlRegisterType<PdfText>("Corvus.Editor", 1, 0, "PdfText");
+#endif
     if (!shot.isEmpty() && app.platformName() == "offscreen")
         QCursor::setPos(-100, -100);
     app.setApplicationName(QStringLiteral("corvus"));

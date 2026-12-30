@@ -301,7 +301,8 @@ ApplicationWindow {
         }
         preview.close();
         workspace.openReference(link.url);
-        if (referenceActive && link.page) activePane.goToPage(link.page);
+        if (referenceActive && link.page && link.end > link.start) activePane.goToPassage(link.page, link.start, link.end);
+        else if (referenceActive && link.page) activePane.goToPage(link.page);
     }
     function showToast(text, undoFn) { toast.show(text, undoFn); }
     // What the document reports goes to a toast, except the routine news the

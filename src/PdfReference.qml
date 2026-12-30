@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Pdf
+import Corvus.Editor 1.0
 
 Item {
     id: root
@@ -21,12 +22,101 @@ Item {
         }
         return null;
     }
-    readonly property string selectedText: selection ? selection.text : ""
+    // The characters the drag covers, by index, so a link can name them:
+    // {page, start, end, text, bands}. The drag's points are pixels on the
+    // page; the text helper wants points.
+    readonly property var picked: {
+        const s = selection;
+        if (!s || !ready) return null;
+        const k = s.renderScale || reader.renderScale;
+        const result = passages.select(s.page, Qt.point(s.from.x / k, s.from.y / k), Qt.point(s.to.x / k, s.to.y / k));
+        return result.text ? result : null;
+    }
+    readonly property string selectedText: picked ? picked.text : selection ? selection.text : ""
     readonly property int selectionPage: selection ? selection.page : page
+    // Under the end of the selection's last line, for the selection toolbar.
     readonly property point selectionEnd: {
         if (!selection) return Qt.point(0, 0);
-        const scroll = table.contentY + table.contentX;
+        layoutTick;
+        const last = picked && picked.bands.length ? picked.bands[picked.bands.length - 1] : null;
+        const origin = last ? pageOrigin(picked.page) : null;
+        if (origin) return Qt.point(origin.x + last.right * origin.k, origin.y + (last.bottom + 2) * origin.k);
         return selection.mapToItem(root, selection.to);
+    }
+    function clearSelection() {
+        if (selection) selection.clear();
+    }
+
+    // Passages the vault's notes link to, drawn over the page in their colour.
+    property string vault
+    readonly property var colors: ({ yellow: "#ffd400", green: "#5fb236", blue: "#2ea8e5",
+                                     pink: "#ff6f91", purple: "#a28ae5" })
+    function colorOf(name) { return colors[name] || colors.yellow; }
+    PdfText { id: passages; source: pdf.source; vault: root.vault }
+    function rescan() { passages.rescan(); }
+    function appendHighlight(markdown) { return passages.appendHighlight(markdown); }
+    // Marks added here before their note is saved, so they show at once.
+    property var localMarks: []
+    function addMark(mark) {
+        const range = passages.range(mark.page - 1, mark.start, mark.end);
+        localMarks = localMarks.concat([Object.assign({ pageIndex: mark.page - 1, bands: range.bands,
+                                                        text: range.text, position: -1 }, mark)]);
+    }
+    readonly property var marks: {
+        const saved = passages.marks;
+        const same = (a, b) => a.pageIndex === b.pageIndex && a.start === b.start && a.end === b.end;
+        return saved.concat(localMarks.filter(local => !saved.some(mark => same(mark, local))));
+    }
+    // The notes that cite the passage at index's range.
+    function citing(mark) {
+        return marks.filter(other => other.pageIndex === mark.pageIndex
+                            && other.start < mark.end && mark.start < other.end);
+    }
+    signal markTapped(var mark, point at)
+    // Where a page's top left corner is in this item, and its pixels per
+    // point; null while the page is off screen.
+    property int layoutTick: 0
+    function pageOrigin(page) {
+        const cell = table ? table.itemAtCell(0, page) : null;
+        if (!cell || !cell.selection) return null;
+        const corner = cell.selection.mapToItem(root, 0, 0);
+        return { x: corner.x, y: corner.y, k: cell.selection.renderScale || reader.renderScale };
+    }
+    Connections {
+        target: root.table || null
+        function onContentXChanged() { ++root.layoutTick; }
+        function onContentYChanged() { ++root.layoutTick; }
+        function onTopRowChanged() { ++root.layoutTick; }
+        function onBottomRowChanged() { ++root.layoutTick; }
+        function onLayoutChanged() { ++root.layoutTick; }
+    }
+    Connections {
+        target: reader
+        function onRenderScaleChanged() { Qt.callLater(() => ++root.layoutTick); }
+    }
+    onHeightChanged: ++layoutTick
+    // Every band to draw: saved passages, then the selection on top.
+    readonly property var bandModel: {
+        const list = [];
+        marks.forEach((mark, index) => (mark.bands || []).forEach(band => list.push(
+            { page: mark.pageIndex, rect: band, color: colorOf(mark.color), alpha: 0.38, mark: index })));
+        if (picked) picked.bands.forEach(band => list.push(
+            { page: picked.page, rect: band, color: selectionColor, alpha: 1, mark: -1 }));
+        return list;
+    }
+    property color selectionColor: Qt.rgba(0.2, 0.5, 1, 0.3)
+    // Scroll a passage into view and flash it.
+    property var flashBands: []
+    property int flashPage: -1
+    function goToPassage(page, start, end) {
+        const range = passages.range(page, start, end);
+        stopScrolling();
+        const top = range.bands.length ? range.bands[0].y : 0;
+        reader.goToLocation(page, Qt.point(0, Math.max(0, top - 80 / reader.renderScale)), 0);
+        flashPage = page;
+        flashBands = range.bands;
+        flash.restart();
+        return range.text;
     }
     property bool initialized: false
     property bool fitting: true
@@ -184,6 +274,74 @@ Item {
         }
         // A press anywhere ends a glide; the press itself goes on to the page.
         TapHandler { gesturePolicy: TapHandler.DragThreshold; onPressedChanged: if (pressed) root.stopScrolling() }
+    }
+    // Qt draws a selection as one box per glyph, a striped look; the bands
+    // above cover whole lines instead.
+    property var pdfStyle: null
+    Component.onCompleted: pdfStyle = reader.data.find(item => item && item.selectionColor !== undefined
+                                                       && item.withAlpha !== undefined) || null
+    Binding {
+        target: root.pdfStyle
+        property: "selectionColor"
+        value: "transparent"
+        when: !!root.pdfStyle && !!root.picked
+    }
+    Item {
+        id: bandLayer
+        objectName: "pdfMarks"
+        anchors.fill: parent
+        z: 4
+        clip: true
+        Repeater {
+            model: root.bandModel
+            delegate: Rectangle {
+                required property var modelData
+                readonly property var origin: { root.layoutTick; return root.pageOrigin(modelData.page); }
+                readonly property real pad: 1.5
+                visible: !!origin
+                x: origin ? origin.x + (modelData.rect.x - pad) * origin.k : 0
+                y: origin ? origin.y + (modelData.rect.y - pad) * origin.k : 0
+                width: origin ? (modelData.rect.width + 2 * pad) * origin.k : 0
+                height: origin ? (modelData.rect.height + 2 * pad) * origin.k : 0
+                radius: 2
+                color: modelData.color
+                opacity: modelData.alpha
+                TapHandler {
+                    enabled: modelData.mark >= 0
+                    cursorShape: Qt.PointingHandCursor
+                    onTapped: (point) => root.markTapped(root.marks[modelData.mark],
+                                                         parent.mapToItem(root, point.position))
+                }
+                HoverHandler {
+                    enabled: modelData.mark >= 0
+                    cursorShape: Qt.PointingHandCursor
+                }
+            }
+        }
+        Repeater {
+            model: root.flashBands
+            delegate: Rectangle {
+                required property var modelData
+                readonly property var origin: { root.layoutTick; return root.pageOrigin(root.flashPage); }
+                visible: !!origin
+                x: origin ? origin.x + (modelData.x - 3) * origin.k : 0
+                y: origin ? origin.y + (modelData.y - 3) * origin.k : 0
+                width: origin ? (modelData.width + 6) * origin.k : 0
+                height: origin ? (modelData.height + 6) * origin.k : 0
+                radius: 3
+                color: "transparent"
+                border.width: 2
+                border.color: "#ff9f1a"
+                opacity: flashGlow.value
+            }
+        }
+        QtObject { id: flashGlow; property real value: 0 }
+        SequentialAnimation {
+            id: flash
+            NumberAnimation { target: flashGlow; property: "value"; from: 0; to: 1; duration: 140 }
+            PauseAnimation { duration: 900 }
+            NumberAnimation { target: flashGlow; property: "value"; to: 0; duration: 700; easing.type: Easing.InQuad }
+        }
     }
     PdfDocument { id: pdf }
     PdfMultiPageView {

@@ -81,4 +81,9 @@ HEADERS += ../src/homestats.h
 HEADERS += ../src/baseyaml.h ../src/basequery.h ../src/baseview.h
 SOURCES += ../src/baseyaml.cpp ../src/basequery.cpp ../src/baseview.cpp
 SOURCES += ../src/homestats.cpp
-qtHaveModule(pdf): QT += pdf
+qtHaveModule(pdf) {
+    QT += pdf
+    DEFINES += CORVUS_PDF
+    HEADERS += ../src/pdftext.h
+    SOURCES += ../src/pdftext.cpp
+}
