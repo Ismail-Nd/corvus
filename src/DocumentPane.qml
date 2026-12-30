@@ -36,7 +36,7 @@ Item {
     function autoOpen() {
         if (hostWindow.activePane === win && hostWindow.settings.autoOpenSource && sources.length
                 && !sourceVisible(sources[0].url))
-            workspace.openReference(sources[0].url, false);
+            workspace.openReference(sources[0].url, false, true);
     }
     onLastActiveChanged: Qt.callLater(autoOpen)
     Connections {

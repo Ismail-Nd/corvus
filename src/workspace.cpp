@@ -205,33 +205,36 @@ QVariantList Workspace::resolveSources(const QStringList &values, const QUrl &no
     return result;
 }
 
-void Workspace::openReference(const QUrl &url, bool activate) {
+void Workspace::openReference(const QUrl &url, bool activate, bool beside) {
     if (referenceKind(url).isEmpty() || !activeBackend())
         return;
     const auto file = QUrl::fromLocalFile(QFileInfo(url.toLocalFile()).absoluteFilePath());
-    int target = -1;
-    for (const auto &tab : std::as_const(m_tabs)) {
-        if (!tab.reference.isEmpty() && tab.reference != "home" && (tab.pane != activePane() || !m_tabs[m_active].reference.isEmpty())) {
-            target = tab.pane;
-            if (tab.document->fileUrl() == file)
-                break;
+    const auto show = [&](int i) {
+        if (activate) setActiveIndex(i);
+        else if (m_panes[m_tabs[i].pane].active != i) {
+            m_panes[m_tabs[i].pane].active = i;
+            emit panesChanged();
         }
-    }
-    if (target < 0 && m_panes.size() > 1)
-        target = (activePane() + 1) % m_panes.size();
-    if (target < 0) {
-        target = 1;
-        m_tree = QJsonObject{{"a", 0}, {"b", 1}, {"down", false}, {"ratio", 0.5}};
-        m_panes.append(Pane{});
-    }
-    for (int i = 0; i < rowCount(); ++i) {
-        if (m_tabs[i].pane == target && m_tabs[i].document->fileUrl() == file) {
-            if (activate) setActiveIndex(i);
-            else if (m_panes[target].active != i) {
-                m_panes[target].active = i;
-                emit panesChanged();
-            }
-            return;
+    };
+    // Already open somewhere: go to it, wherever the reader put it.
+    for (int i = 0; i < rowCount(); ++i)
+        if (!m_tabs[i].reference.isEmpty() && m_tabs[i].document->fileUrl() == file)
+            return show(i);
+    // A click opens the file as a tab in this pane. Only the opt-in
+    // "open the source beside the note" setting makes a split by itself;
+    // otherwise the reader drags the tab to an edge when they want one.
+    int target = activePane();
+    if (beside) {
+        target = -1;
+        for (const auto &tab : std::as_const(m_tabs))
+            if (!tab.reference.isEmpty() && tab.reference != "home" && tab.pane != activePane())
+                target = tab.pane;
+        if (target < 0 && m_panes.size() > 1)
+            target = (activePane() + 1) % m_panes.size();
+        if (target < 0) {
+            target = 1;
+            m_tree = QJsonObject{{"a", 0}, {"b", 1}, {"down", false}, {"ratio", 0.5}};
+            m_panes.append(Pane{});
         }
     }
     createTab(file, target, activate);

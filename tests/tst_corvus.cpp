@@ -288,11 +288,25 @@ private slots:
         QDropEvent drop(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::ShiftModifier);
         QCoreApplication::sendEvent(notes.window, &drop);
         QVERIFY(drop.isAccepted());
-        QCOMPARE(workspace->panes().size(), 2);
-        QCOMPARE(workspace->activePane(), 1);
+        // It opens as a tab in this pane; a split only comes from dragging it to an edge.
+        QCOMPARE(workspace->panes().size(), 1);
         QVERIFY(notes.pane());
         QCOMPARE(notes.pane()->objectName(), "referencePane");
         QTRY_VERIFY(notes.pane()->property("ready").toBool());
+        workspace->dropNotes({workspace->activeIndex()}, {}, 0, 0, "right", false);
+        QCOMPARE(workspace->panes().size(), 2);
+        workspace->focusPane(1);
+        QCOMPARE(workspace->activeBackend()->fileUrl(), url);
+        QTRY_VERIFY(notes.pane() && notes.pane()->property("ready").toBool());
+        // The second pane shows only its tabs: no sidebar, back or forward buttons of its own.
+        auto *island = findInWindow<QQuickItem *>(notes.window, "paneIsland1");
+        QVERIFY(island);
+        auto *side = findInWindow<QQuickItem *>(island, "sidebarToggle");
+        QVERIFY(side && !side->isVisible());
+        QVERIFY(!findInWindow<QQuickItem *>(island, "backButton")->isVisible());
+        QVERIFY(!findInWindow<QQuickItem *>(island, "bookmarkButton")->isVisible());
+        auto *first = findInWindow<QQuickItem *>(notes.window, "documentIsland");
+        QVERIFY(findInWindow<QQuickItem *>(first, "sidebarToggle")->isVisible());
         QTest::keyClick(notes.window, Qt::Key_B, Qt::ControlModifier);
         QTest::keyClick(notes.window, Qt::Key_X);
         QCOMPARE(editor->property("text").toString(), "Ridge");
@@ -303,6 +317,7 @@ private slots:
         QCOMPARE(editor->property("text").toString(), "Ridgex");
         workspace->openReference(url);
         QCOMPARE(workspace->panes().size(), 2);
+        QCOMPARE(workspace->activePane(), 1);
         QTest::keyClick(notes.window, Qt::Key_W, Qt::ControlModifier);
         QTRY_COMPARE(workspace->panes().size(), 1);
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
@@ -576,11 +591,12 @@ private slots:
         const auto html = read.value("html").toString();
         QVERIFY(html.contains("Drivers"));
         QVERIFY(html.indexOf("Drivers") < html.indexOf("nowhere.png"));   // inside the embed, above the rest
-        // Clicking a picture link opens it beside the note, never a "create note" question.
+        // Clicking a picture link opens it as a tab in the same pane, never a "create note" question.
         auto *workspace = workspaceOf(notes);
         QVariant handled;
         QMetaObject::invokeMethod(pane, "openWikiLink", Q_RETURN_ARG(QVariant, handled), Q_ARG(QVariant, "images.jpg"));
-        QTRY_COMPARE(workspace->panes().size(), 2);
+        QTRY_COMPARE(workspace->activeBackend()->fileUrl().fileName(), QString("images.jpg"));
+        QCOMPARE(workspace->panes().size(), 1);
         auto *create = findInWindow<QObject *>(notes.window, "createLinkDialog");
         QVERIFY(!create || !create->property("visible").toBool());
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
@@ -855,13 +871,13 @@ private slots:
         NotesWindow notes(dir.path());
         QVERIFY(notes.ok);
         auto *workspace = workspaceOf(notes);
-        QCOMPARE(workspace->panes().size(), 2);
+        QCOMPARE(workspace->panes().size(), 1);
         QCOMPARE(workspace->activeBackend()->fileUrl(), url);
         QTRY_VERIFY(notes.pane() && notes.pane()->property("ready").toBool());
         auto *imageView = findInWindow<QQuickItem *>(notes.window, "imageReference");
         QVERIFY(imageView);
         QVERIFY(imageView->property("zoom").toReal() > 0);
-        workspace->focusPane(0);
+        QVERIFY(notes.open(path));
         QCOMPARE(notes.currentPath(), path);
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
@@ -901,7 +917,10 @@ private slots:
             + "\n\n> Wild flowers in bloom.\n> — [[Paper.pdf#page=2]]\n\n" + QString::fromUtf8(source.mid(5)));
         QCOMPARE(notes.currentPath(), path);
         QVERIFY(notes.pane()->hasActiveFocus());
-        workspace->focusPane(0);
+        QCOMPARE(workspace->panes().size(), 1);
+        for (int i = 0; i < workspace->rowCount(); ++i)
+            if (workspace->documentAt(i)->fileUrl().toLocalFile() == note) workspace->setActiveIndex(i);
+        QCOMPARE(notes.currentPath(), note);
         editor->forceActiveFocus();
         QTest::keyClick(notes.window, Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(editor->property("text").toString(), QString::fromUtf8(source));
@@ -1087,7 +1106,7 @@ private slots:
         const auto bad = dir.filePath("Broken.pdf");
         writeFile(bad, "not a PDF");
         workspace->openReference(QUrl::fromLocalFile(bad));
-        QCOMPARE(workspace->panes().size(), 2);
+        QCOMPARE(workspace->panes().size(), 1);
         QTRY_VERIFY(!notes.pane()->property("errorText").toString().isEmpty());
         QVERIFY(!notes.pane()->property("ready").toBool());
         workspace->openReference(QUrl::fromLocalFile(dir.filePath("Missing.png")));

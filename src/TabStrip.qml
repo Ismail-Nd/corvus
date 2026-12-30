@@ -19,6 +19,19 @@ Rectangle {
     readonly property var pane: workspace.panes[paneIndex] || { tabs: [], active: -1, stacked: false, groups: [] }
     readonly property var groups: pane.groups || []
     readonly property bool here: workspace.panes.length === 1 || workspace.activePane === paneIndex
+    // In a split only the top-left pane carries the window's buttons (sidebar,
+    // back, forward); the others show just their tabs.
+    readonly property bool lead: {
+        const panes = host ? host.paneContainer : null;
+        if (!panes || workspace.panes.length === 1) return true;
+        const box = panes.bounds(paneIndex);
+        return box.x < 1 && box.y < 1;
+    }
+    readonly property bool showingReference: {
+        const panes = host ? host.paneContainer : null;
+        const item = panes && pane.active >= 0 && pane.active < panes.count ? panes.itemAt(pane.active) : null;
+        return !!item && !!item.referenceKind;
+    }
     function groupOf(tab) { return groups.find(group => group.tabs.includes(tab)) || null; }
     function chipLabel(group) {
         return group.folded ? (group.name ? group.name + "  " : "") + group.tabs.length : group.name;
@@ -115,6 +128,7 @@ Rectangle {
 
         BarButton {
             objectName: "sidebarToggle"
+            visible: strip.lead
             iconName: "sidebar"
             checkedLook: false
             tooltip: strip.sidebarOpen ? qsTr("Hide sidebar (Ctrl+\\)") : qsTr("Show sidebar (Ctrl+\\)")
@@ -122,7 +136,7 @@ Rectangle {
         }
         BarButton {
             objectName: "backButton"
-            visible: strip.width >= strip.ui.s(400)
+            visible: strip.lead && strip.width >= strip.ui.s(400)
             // The arrows point the way the reader goes, so they swap with the
             // layout in a right-to-left language.
             iconName: strip.rightToLeft ? "chevron-right" : "chevron-left"
@@ -132,13 +146,13 @@ Rectangle {
         }
         BarButton {
             objectName: "forwardButton"
-            visible: strip.width >= strip.ui.s(400)
+            visible: strip.lead && strip.width >= strip.ui.s(400)
             iconName: strip.rightToLeft ? "chevron-left" : "chevron-right"
             enabled: strip.canGoForward
             tooltip: qsTr("Forward (Alt+Right)")
             onClicked: strip.goForward()
         }
-        Item { Layout.preferredWidth: strip.ui.gap4 }
+        Item { Layout.preferredWidth: strip.ui.gap4; visible: strip.lead }
 
         Flickable {
             id: tabScroll
@@ -633,7 +647,7 @@ Rectangle {
             objectName: "bookmarkButton"
             readonly property var library: strip.host ? strip.host.library : null
             readonly property bool marked: !!library && library.currentPinned
-            visible: strip.here && !strip.pane.home && !!library && library.currentPath !== ""
+            visible: strip.here && !strip.pane.home && !strip.showingReference && !!library && library.currentPath !== ""
             iconName: marked ? "bookmark-filled" : "bookmark"
             iconColor: marked ? strip.ui.accent : strip.ui.text
             tooltip: marked ? qsTr("Remove bookmark") : qsTr("Bookmark this note")

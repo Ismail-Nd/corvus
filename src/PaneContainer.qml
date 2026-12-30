@@ -14,15 +14,19 @@ Item {
     readonly property int header: host.chromeHidden ? 0 : ui.documentHeaderHeight
     function itemAt(index) { return editors.itemAt(index); }
     function quoteTarget(reference) {
-        let best = null;
+        // Prefer a note shown beside the reference; a PDF opened as a tab
+        // quotes into the note it was opened from in the same pane.
+        let best = null, near = null;
         for (let i = 0; i < count; ++i) {
             const note = itemAt(i);
-            if (!note || !note.textEdit || note.paneId === reference.paneId || note.backend === host.graphDocument)
+            if (!note || !note.textEdit || note.backend === host.graphDocument)
                 continue;
             if (!note.backend.fileUrl.toString() && !note.textEdit.length) continue;
-            if (!best || note.lastActive > best.lastActive) best = note;
+            if (note.paneId === reference.paneId) {
+                if (!near || note.lastActive > near.lastActive) near = note;
+            } else if (!best || note.lastActive > best.lastActive) best = note;
         }
-        return best;
+        return best || near;
     }
     function saveReferences() {
         for (let i = 0; i < editors.count; ++i) {
