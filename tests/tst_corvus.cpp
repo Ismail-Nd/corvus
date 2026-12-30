@@ -1486,15 +1486,28 @@ private slots:
         auto *table = view->property("table").value<QQuickItem *>();
         QVERIFY(table);
         const qreal top = table->property("contentY").toReal();
+        // Qt on Wayland reports a laptop's pointer as a touchpad; it must
+        // select as a mouse does.
+        static QPointingDevice touchpad("touchpad", 4242, QInputDevice::DeviceType::TouchPad,
+                                        QPointingDevice::PointerType::Finger,
+                                        QInputDevice::Capability::Position | QInputDevice::Capability::Scroll
+                                            | QInputDevice::Capability::MouseEmulation,
+                                        1, 3);
+        ulong stamp = 500000;
+        const auto pointer = [&](QEvent::Type type, QPoint at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, at, at, notes.window->mapToGlobal(at), button, buttons, Qt::NoModifier, &touchpad);
+            event.setTimestamp(stamp += 16);
+            QCoreApplication::sendEvent(notes.window, &event);
+        };
         for (int y = 20; y < 200; y += 6) {
             const QPoint a = view->mapToScene(QPointF(view->width() * 0.10, y)).toPoint();
             const QPoint b = view->mapToScene(QPointF(view->width() * 0.80, y)).toPoint();
             const QPoint below = a + QPoint(0, 120);
-            QTest::mousePress(notes.window, Qt::LeftButton, Qt::NoModifier, a);
+            pointer(QEvent::MouseButtonPress, a, Qt::LeftButton, Qt::LeftButton);
             // Down first, as a reader dragging across lines does, then along.
-            for (int i = 1; i <= 10; ++i) QTest::mouseMove(notes.window, a + (below - a) * i / 10);
-            for (int i = 1; i <= 10; ++i) QTest::mouseMove(notes.window, below + (b - below) * i / 10);
-            QTest::mouseRelease(notes.window, Qt::LeftButton, Qt::NoModifier, b);
+            for (int i = 1; i <= 10; ++i) pointer(QEvent::MouseMove, a + (below - a) * i / 10, Qt::NoButton, Qt::LeftButton);
+            for (int i = 1; i <= 10; ++i) pointer(QEvent::MouseMove, below + (b - below) * i / 10, Qt::NoButton, Qt::LeftButton);
+            pointer(QEvent::MouseButtonRelease, b, Qt::LeftButton, Qt::NoButton);
             QTest::qWait(50);
             if (!view->property("selectedText").toString().isEmpty()) {
                 break;
@@ -1531,11 +1544,21 @@ private slots:
         };
         swipe(Qt::ScrollBegin, 0);
         for (int i = 0; i < 10; ++i) { swipe(Qt::ScrollUpdate, -20); QTest::qWait(10); }
-        // Pixel for pixel while the fingers are down…
-        QCOMPARE(table->property("contentY").toReal(), before + 200);
+        // With the fingers while they are down, undoing the desktop's
+        // scaling down of touchpad pixels…
+        const qreal scale = view->property("touchpadScale").toReal();
+        QCOMPARE(table->property("contentY").toReal(), before + 200 * scale);
         swipe(Qt::ScrollEnd, 0);
         // …and a glide once they lift.
-        QTRY_VERIFY(table->property("contentY").toReal() > before + 260);
+        QTRY_VERIFY(table->property("contentY").toReal() > before + 200 * scale + 60);
+        // The scrollbar stays on screen to drag.
+        QQuickItem *scrollBar = nullptr;
+        for (auto *child : table->findChildren<QQuickItem *>())
+            if (QByteArray(child->metaObject()->className()).contains("ScrollBar")
+                    && child->property("orientation").toInt() == Qt::Vertical)
+                scrollBar = child;
+        QVERIFY(scrollBar);
+        QTRY_VERIFY(scrollBar->isVisible() && scrollBar->opacity() > 0);
         // Ctrl+wheel still zooms.
         QVERIFY(view->property("fitting").toBool());
         QWheelEvent zoom(middle, notes.window->mapToGlobal(middle), QPoint(), QPoint(0, 120),

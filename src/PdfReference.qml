@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Pdf
 import Corvus.Editor 1.0
 
@@ -76,6 +77,24 @@ Item {
     // Where a page's top left corner is in this item, and its pixels per
     // point; null while the page is off screen.
     property int layoutTick: 0
+    // Qt's page delegate selects text only for a mouse or stylus, but Qt on
+    // Wayland reports a laptop's pointer as a touchpad, so dragging selected
+    // nothing there. Let the touchpad select too.
+    onLayoutTickChanged: acceptTouchpad()
+    function acceptTouchpad() {
+        if (!table) return;
+        for (let row = Math.max(0, table.topRow); row <= table.bottomRow; ++row) {
+            const cell = table.itemAtCell(0, row);
+            const paper = cell && cell.selection ? cell.selection.parent : null;
+            if (!paper) continue;
+            for (const handler of paper.data) {
+                if (handler && handler.acceptedDevices !== undefined
+                        && (handler.acceptedDevices & PointerDevice.Mouse)
+                        && !(handler.acceptedDevices & PointerDevice.TouchPad))
+                    handler.acceptedDevices = handler.acceptedDevices | PointerDevice.TouchPad;
+            }
+        }
+    }
     function pageOrigin(page) {
         const cell = table ? table.itemAtCell(0, page) : null;
         if (!cell || !cell.selection) return null;
@@ -154,7 +173,7 @@ Item {
     // pixel of a drag made resizing stutter.
     onWidthChanged: if (ready && fitting) refit.restart()
     Timer { id: refit; interval: 90; onTriggered: if (root.ready && root.fitting) root.fit() }
-    onReadyChanged: if (ready) Qt.callLater(restore)
+    onReadyChanged: if (ready) { Qt.callLater(restore); Qt.callLater(acceptTouchpad); }
     function restore() {
         if (!ready) return;
         fitting = !saved.zoom;
@@ -175,6 +194,14 @@ Item {
         value: root.table ? (root.table.contentWidth - root.width) / 2 + root.table.x : 0
         restoreMode: Binding.RestoreNone
     }
+    // The scrollbar shows only while Qt itself scrolls, which it never does
+    // here: keep it on screen to drag.
+    Binding {
+        target: root.table && root.table.ScrollBar ? root.table.ScrollBar.vertical : null
+        property: "policy"
+        value: ScrollBar.AlwaysOn
+        when: !!root.table
+    }
     // Like a browser's PDF viewer: a mouse drag selects text and never pans
     // the page.
     Binding {
@@ -187,6 +214,9 @@ Item {
     // touchpad swipe into a fraction of the distance and stopped dead when the
     // fingers lifted. A touchpad moves it pixel for pixel and glides after;
     // a mouse wheel eases to where it was sent.
+    // A touchpad's pixels arrive scaled down by the desktop (Omarchy sets
+    // 0.4), which made the page crawl under the fingers.
+    property real touchpadScale: 2.5
     property real wheelTarget: -1
     property real fingerVelocity: 0
     property real lastFinger: 0
@@ -242,7 +272,7 @@ Item {
                 const t = root.table;
                 if (!t) return;
                 const sideways = event.modifiers & Qt.ShiftModifier;
-                const pixels = event.pixelDelta;
+                const pixels = Qt.point(event.pixelDelta.x * root.touchpadScale, event.pixelDelta.y * root.touchpadScale);
                 if (event.phase === Qt.ScrollEnd) {
                     liftGuess.stop();
                     if (Math.abs(root.fingerVelocity) > 60) glide.running = true;
