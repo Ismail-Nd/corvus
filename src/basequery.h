@@ -74,7 +74,14 @@ public:
 
 private:
     QJSValue compile(const QString &expression, QString *error);
+    QJSValue toJs(const QVariant &value);
     QJSEngine m_engine;
-    QJSValue m_makeContext;
+    QJSValue m_makeContext, m_prepare;
+    struct CachedNote {
+        size_t stamp;
+        QJSValue prepared;
+    };
+    QHash<QString, CachedNote> m_notes;
+    QString m_cacheRoot, m_cacheTypes;
     QHash<QString, QJSValue> m_compiled;
 };

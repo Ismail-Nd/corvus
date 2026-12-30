@@ -1207,5 +1207,20 @@
   "Includes all matching notes, even beyond the limit.": "Medtager alle noter, der passer, også ud over grænsen.",
   "Base": "Base",
   "%1 not found": "%1 blev ikke fundet",
-  "Edit this base in its note.": "Redigér denne base i dens note."
+  "Edit this base in its note.": "Redigér denne base i dens note.",
+  "has tag": "har tagget",
+  "in folder": "i mappen",
+  "links to": "linker til",
+  "is": "er",
+  "is not": "er ikke",
+  "contains": "indeholder",
+  "does not contain": "indeholder ikke",
+  "greater than": "større end",
+  "less than": "mindre end",
+  "at least": "mindst",
+  "at most": "højst",
+  "is empty": "er tom",
+  "is not empty": "er ikke tom",
+  "Add": "Tilføj",
+  "Add expression": "Tilføj udtryk"
 }

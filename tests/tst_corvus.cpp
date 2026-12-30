@@ -1174,6 +1174,64 @@ private slots:
         QVERIFY(!EmbedLayout::covered(document.findBlock(fenced["start"].toInt()).next()));
     }
 
+    void basesLargeVault() {
+        QTemporaryDir dir;
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        const QStringList states{"reading", "done", "wishlist"};
+        for (int i = 0; i < 5000; ++i)
+            writeFile(dir.filePath(QString("Note %1.md").arg(i)),
+                      QString("---\nstatus: %1\npages: %2\ndue: 2026-%3-10\ntags: [book, t%4]\n---\n# Note %5\nSee [[Note %6]].\n")
+                          .arg(states[i % 3]).arg(100 + i % 400).arg(1 + i % 12, 2, 10, QChar('0'))
+                          .arg(i % 7).arg(i).arg((i + 1) % 5000).toUtf8());
+        Backend backend;
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(dir.path()));
+        NotesLibrary library(workspace);
+        QTRY_COMPARE_WITH_TIMEOUT(library.noteCount(), 5000, 30000);
+        const BaseDefinition base = BaseDefinition::parse(
+            "filters:\n  and:\n    - file.hasTag(\"book\")\n    - 'status != \"done\"'\n"
+            "formulas:\n  left: pages - 50\n  late: if(due && due < today(), \"late\", \"\")\n"
+            "views:\n  - type: table\n    order: [file.name, status, pages, formula.left, formula.late]\n"
+            "    sort:\n      - property: formula.left\n        direction: DESC\n"
+            "    summaries:\n      pages: Sum\n");
+        QCOMPARE(base.error, QString());
+        BaseEngine engine;
+        QElapsedTimer clock;
+        clock.start();
+        BaseResult first = engine.run(library.index(), base, 0);
+        const qint64 cold = clock.restart();
+        BaseResult second = engine.run(library.index(), base, 0);
+        const qint64 warm = clock.elapsed();
+        QCOMPARE(first.error, QString());
+        QCOMPARE(first.rows.size(), 3333);
+        QCOMPARE(second.rows.size(), first.rows.size());
+        QCOMPARE(second.summaries, first.summaries);
+        qInfo() << "Bases over 5000 notes: first run" << cold << "ms, again" << warm << "ms";
+        QVERIFY2(warm < 1500, qPrintable(QString::number(warm)));
+
+        // A hidden view leaves index changes for when it is shown again.
+        const QString basePath = dir.filePath("Books.base");
+        writeFile(basePath, "filters: 'status == \"wishlist\"'\n");
+        BaseView view;
+        view.setLibrary(&library);
+        view.setSource(QUrl::fromLocalFile(basePath));
+        QTRY_COMPARE(view.rows().size(), 1666);
+        view.setActive(false);
+        QSignalSpy results(&view, &BaseView::resultChanged);
+        writeFile(dir.filePath("Note 0.md"), "---\nstatus: wishlist\n---\n# Note 0\n");
+        const auto status = [&] {
+            const IndexedNote note = library.index().notes.value(dir.filePath("Note 0.md"));
+            const auto *prop = note.metadata.property("status");
+            return prop ? prop->value.toString() : QString();
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(status(), QString("wishlist"), 10000);
+        QTest::qWait(100);
+        QCOMPARE(results.count(), 0);
+        QCOMPARE(view.rows().size(), 1666);
+        view.setActive(true);
+        QCOMPARE(view.rows().size(), 1667);
+    }
+
     void homeLargeVault() {
         QTemporaryDir dir;
         const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });

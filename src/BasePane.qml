@@ -29,6 +29,7 @@ FocusScope {
         objectName: "baseView"
         library: pane.host.library
         source: pane.document.fileUrl
+        active: pane.visible
     }
 
     function focusEditor() {

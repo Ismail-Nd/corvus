@@ -43,7 +43,7 @@ RowLayout {
         objectName: "baseColumnsButton"
         symbol: "table"
         label: qsTr("Columns")
-        onClicked: columns.openPicker(false)
+        onClicked: columns.openPicker("columns")
     }
     Tool {
         id: filterButton
@@ -271,7 +271,7 @@ RowLayout {
                     text: bar.view.availableColumns.find(c => c.id === bar.spec.image)?.name || bar.spec.image || qsTr("None")
                     onClicked: {
                         views.close()
-                        columns.openPicker(true)
+                        columns.openPicker("image")
                     }
                 }
             }
@@ -367,23 +367,28 @@ RowLayout {
     Panel {
         id: columns
         objectName: "baseColumnsPopup"
-        parent: pickingImage ? viewButton : columnsButton
-        property bool pickingImage
+        parent: pickingImage ? viewButton : pickingFilter ? filterColumn : columnsButton
+        property string mode
+        readonly property bool pickingImage: mode === "image"
+        readonly property bool pickingFilter: mode === "filter"
         property var choices: []
         readonly property string query: search.text.trim().toLowerCase()
         readonly property var matches: choices.filter(c => (c.name + " " + c.id).toLowerCase().includes(query))
-        function openPicker(image) {
-            pickingImage = image
+        function openPicker(purpose) {
+            mode = purpose
             search.clear()
             // Keep delegates and keyboard focus stable across each saved change.
             choices = Array.from(bar.view.availableColumns)
             columnScroll.contentItem.contentY = 0
             open()
         }
-        function pick(id) {
-            if (pickingImage) {
-                if (bar.owner.changeView({image: id})) close()
-            } else bar.owner.toggleColumn(id)
+        function pick(column) {
+            if (pickingFilter) {
+                close()
+                builder.choose(column)
+            } else if (pickingImage) {
+                if (bar.owner.changeView({image: column.id})) close()
+            } else bar.owner.toggleColumn(column.id)
         }
         onOpened: search.forceActiveFocus()
         onClosed: choices = []
@@ -401,7 +406,7 @@ RowLayout {
                 text: qsTr("None")
                 showCheck: true
                 checked: !bar.spec.image
-                onClicked: columns.pick("")
+                onClicked: columns.pick({id: ""})
             }
             LabelText {
                 visible: !columns.matches.length
@@ -421,7 +426,7 @@ RowLayout {
                             required property int index
                             required property var modelData
                             readonly property int position: bar.owner.order.indexOf(modelData.id)
-                            readonly property bool ordered: !columns.pickingImage && position >= 0
+                            readonly property bool ordered: columns.mode === "columns" && position >= 0
                             spacing: bar.ui.gap2
                             Section {
                                 Layout.topMargin: bar.ui.gap6
@@ -435,10 +440,11 @@ RowLayout {
                                     text: option.modelData.name
                                     detail: option.modelData.group === "file" ? option.modelData.id : ""
                                     showCheck: true
-                                    checked: columns.pickingImage ? bar.spec.image === option.modelData.id : option.ordered
+                                    checked: columns.pickingImage ? bar.spec.image === option.modelData.id
+                                        : columns.pickingFilter ? builder.column?.id === option.modelData.id : option.ordered
                                     enabled: !option.ordered || bar.owner.order.length > 1
                                     onActiveFocusChanged: if (activeFocus) columnScroll.reveal(option)
-                                    onClicked: columns.pick(option.modelData.id)
+                                    onClicked: columns.pick(option.modelData)
                                 }
                                 LabelText {
                                     visible: option.ordered
@@ -476,8 +482,11 @@ RowLayout {
         panelWidth: 410
         readonly property bool editable: bar.spec.filtersEditable !== false
         property bool any
-        function add() {
-            drafts.append({expression: ""})
+        function add(expression) {
+            // Fill a trailing blank row without replacing an edited draft.
+            const last = expressions.itemAt(drafts.count - 1)?.field
+            if (expression && last && !last.text.trim()) last.text = expression
+            else drafts.append({expression: expression})
             Qt.callLater(() => expressions.itemAt(drafts.count - 1)?.field.forceActiveFocus())
         }
         function apply() {
@@ -490,6 +499,7 @@ RowLayout {
             if (bar.owner.edit(() => bar.view.setViewFilters(any ? "or" : "and", items))) close()
         }
         onAboutToShow: {
+            builder.choose(null)
             any = bar.spec.filterMode === "or"
             drafts.clear()
             for (const expression of bar.spec.filterItems || []) drafts.append({expression: expression})
@@ -509,8 +519,164 @@ RowLayout {
                 HomePill { ui: bar.ui; text: qsTr("All of"); primary: !filters.any; onClicked: filters.any = false }
                 HomePill { ui: bar.ui; text: qsTr("Any of"); primary: filters.any; onClicked: filters.any = true }
             }
+            ColumnLayout {
+                id: builder
+                visible: filters.editable
+                spacing: bar.ui.gap6
+                property var column: null
+                property int operatorIndex: 0
+                readonly property string type: column?.type || (column?.group === "note" && typeof vault !== "undefined"
+                    ? vault.propertyType(column.id.slice(5)) : "")
+                readonly property bool dated: type === "date" || type === "datetime"
+                    || column?.id === "file.ctime" || column?.id === "file.mtime"
+                readonly property var operators: {
+                    const items = []
+                    if (column?.id === "file.tags" || type === "tags")
+                        items.push({key: "hasTag", label: qsTr("has tag")})
+                    if (column?.id === "file.folder") items.push({key: "inFolder", label: qsTr("in folder")})
+                    if (column?.id === "file.links") items.push({key: "hasLink", label: qsTr("links to")})
+                    items.push({key: "==", label: qsTr("is")}, {key: "!=", label: qsTr("is not")})
+                    if (!dated && type !== "number" && type !== "checkbox" && column?.id !== "file.size")
+                        items.push({key: "contains", label: qsTr("contains")}, {key: "excludes", label: qsTr("does not contain")})
+                    items.push({key: ">", label: qsTr("greater than")}, {key: "<", label: qsTr("less than")},
+                               {key: ">=", label: qsTr("at least")}, {key: "<=", label: qsTr("at most")},
+                               {key: "!", label: qsTr("is empty")}, {key: "!!", label: qsTr("is not empty")})
+                    return items
+                }
+                readonly property var operation: operators[operatorIndex]
+                readonly property bool needsValue: operation.key !== "!" && operation.key !== "!!"
+                function choose(choice) {
+                    operatorIndex = 0
+                    column = choice
+                    value.clear()
+                    if (choice) filterOperator.forceActiveFocus(Qt.TabFocusReason)
+                }
+                function accessor() {
+                    const key = column.id.slice(column.group.length + 1)
+                    if (!/^[a-zA-Z_$][\w$]*$/.test(key)) return column.group + "[" + JSON.stringify(key) + "]"
+                    if (column.group !== "note") return column.id
+                    // Keywords and names bound by the query engine need explicit note access.
+                    const reserved = "break case catch class const continue debugger default delete do else enum export extends "
+                        + "false finally for function if import in instanceof let new null return super switch this throw true try "
+                        + "typeof var void while with yield file note formula __s __if __context today now date days number list "
+                        + "link min max undefined NaN Infinity Array Boolean Date Error JSON Math Number Object RegExp String"
+                    return reserved.split(" ").includes(key) ? "note[" + JSON.stringify(key) + "]" : key
+                }
+                function expression() {
+                    const op = operation.key
+                    const field = accessor()
+                    if (!needsValue) return op + field
+                    const text = value.text.trim()
+                    const quoted = JSON.stringify(value.text)
+                    if (op === "hasTag" || op === "inFolder" || op === "hasLink")
+                        return "file." + op + "(" + quoted + ")"
+                    if (op === "contains" || op === "excludes") {
+                        const match = field + " && " + field + ".contains(" + quoted + ")"
+                        return op === "contains" ? match : "!(" + match + ")"
+                    }
+                    let literal = quoted
+                    if (dated) literal = text === "today()" ? text : "date(" + quoted + ")"
+                    else if (text === "true" || text === "false") literal = text
+                    else if (Number.isFinite(Number(text))) literal = String(Number(text))
+                    if (op === "==" || op === "!=") {
+                        // Distinct Date objects compare by identity. Compare their timestamps.
+                        if (dated) return "number(" + field + ") " + op + " number(" + literal + ")"
+                        return field + " " + op + " " + literal
+                    }
+                    return field + " && " + field + " " + op + " " + literal
+                }
+                function add() {
+                    if (!addRule.enabled) return
+                    filters.add(expression())
+                    choose(null)
+                }
+                RowLayout {
+                    spacing: bar.ui.gap6
+                    HomePill {
+                        id: filterColumn
+                        objectName: "baseFilterColumn"
+                        ui: bar.ui
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        symbol: "chevron-down"
+                        text: builder.column?.name || qsTr("Column")
+                        onClicked: columns.openPicker("filter")
+                        Keys.onReturnPressed: click()
+                        Keys.onEnterPressed: click()
+                    }
+                    HomePill {
+                        id: filterOperator
+                        objectName: "baseFilterOperator"
+                        ui: bar.ui
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumWidth: 0
+                        symbol: "chevron-down"
+                        text: builder.operation.label
+                        enabled: !!builder.column
+                        opacity: enabled ? 1 : 0.5
+                        onClicked: operatorMenu.popup(filterOperator, 0, height + bar.ui.gap4)
+                        Keys.onReturnPressed: click()
+                        Keys.onEnterPressed: click()
+                        IslandMenu {
+                            id: operatorMenu
+                            ui: bar.ui
+                            Instantiator {
+                                active: filters.visible && !!builder.column
+                                model: builder.operators
+                                delegate: IslandMenuItem {
+                                    required property int index
+                                    required property var modelData
+                                    ui: bar.ui
+                                    text: modelData.label
+                                    checkable: true
+                                    checked: builder.operatorIndex === index
+                                    onTriggered: {
+                                        builder.operatorIndex = index
+                                        if (builder.needsValue) value.forceActiveFocus()
+                                        else addRule.forceActiveFocus(Qt.TabFocusReason)
+                                    }
+                                }
+                                onObjectAdded: (index, item) => operatorMenu.insertItem(index, item)
+                                onObjectRemoved: (index, item) => operatorMenu.removeItem(item)
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    spacing: bar.ui.gap6
+                    Field {
+                        id: value
+                        objectName: "baseFilterValue"
+                        visible: builder.needsValue
+                        enabled: !!builder.column
+                        placeholderText: builder.dated ? qsTr("Date") + "   2026-02-01" : qsTr("Value")
+                        onAccepted: builder.add()
+                    }
+                    HomePill {
+                        ui: bar.ui
+                        visible: builder.needsValue && builder.dated
+                        text: qsTr("Today")
+                        onClicked: { value.text = "today()"; value.forceActiveFocus(); value.selectAll() }
+                    }
+                    Item { visible: !builder.needsValue; Layout.fillWidth: true }
+                    DialogButton {
+                        id: addRule
+                        objectName: "baseFilterAdd"
+                        ui: bar.ui
+                        text: qsTr("Add")
+                        Accessible.name: qsTr("Add filter")
+                        enabled: !!builder.column && (!builder.needsValue || !!value.text.trim())
+                        opacity: enabled ? 1 : 0.5
+                        onClicked: builder.add()
+                    }
+                }
+            }
+            Rectangle { visible: filters.editable; Layout.fillWidth: true; implicitHeight: 1; color: bar.ui.hairline }
             Rows {
                 id: filterScroll
+                Layout.preferredHeight: Math.min(contentHeight, bar.owner.host.height * 0.4)
                 visible: filters.editable && drafts.count > 0
                 ColumnLayout {
                     width: filterScroll.availableWidth - bar.ui.gap8
@@ -544,7 +710,7 @@ RowLayout {
             }
             RowLayout {
                 visible: filters.editable
-                HomePill { ui: bar.ui; text: qsTr("Add filter"); symbol: "plus"; onClicked: filters.add() }
+                HomePill { ui: bar.ui; text: qsTr("Add expression"); symbol: "plus"; onClicked: filters.add("") }
                 Item { Layout.fillWidth: true }
                 DialogButton {
                     ui: bar.ui

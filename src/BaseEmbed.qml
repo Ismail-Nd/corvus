@@ -21,6 +21,7 @@ Item {
     BaseView {
         id: base
         objectName: "embeddedBaseView"
+        active: embed.visible
         library: embed.missing ? null : embed.pane.library
         thisPath: decodeURIComponent(embed.pane.backend.fileUrl.toString().replace(/^file:\/\//, ""))
         source: embed.path ? "file://" + embed.path.split("/").map(encodeURIComponent).join("/") : ""

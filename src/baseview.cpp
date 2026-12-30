@@ -157,10 +157,29 @@ void BaseView::watch() {
         m_watcher.addPath(m_source.toLocalFile());
 }
 
-void BaseView::schedule() { m_timer.start(); }
+void BaseView::schedule() {
+    if (!m_active) {
+        m_stale = true;
+        return;
+    }
+    m_timer.start();
+}
+
+void BaseView::setActive(bool active) {
+    if (active == m_active) return;
+    m_active = active;
+    emit activeChanged();
+    // Shown again: bring the results up to date before they are seen.
+    if (m_active && m_stale) evaluate();
+}
 
 void BaseView::evaluate() {
     m_timer.stop();
+    if (!m_active) {
+        m_stale = true;
+        return;
+    }
+    m_stale = false;
     m_result = {};
     m_rows.clear();
     if (m_library && !m_library->rootPath().isEmpty() && m_loadError.isEmpty()) {

@@ -36,6 +36,16 @@ Use Ctrl+wheel or Ctrl+= and Ctrl+- to zoom. Click the PDF page number to jump t
 
 ![The quick switcher in a light theme](docs/screenshots/corvus-light.png)
 
+## Bases
+
+A base is a saved view of your notes, kept in an Obsidian-compatible `.base` file in the notes folder.
+
+- **New base** in the command palette (`Ctrl+Shift+P`) gives you two views, **Table** and **Cards**. Choose which properties to show, then sort or group the notes.
+- **Filters** narrow the list. Pick a column, a comparison and a value, then click **Add**, or type an expression like `status == "reading"`. Click **Apply** to save. For overdue notes, use `due && due < today()`. The first `due` skips notes with no due date, since a missing value counts as zero in a comparison.
+- **Formulas** add calculated columns. Try `pages - read` for the pages left in a book.
+- **Editing a property cell** writes the change to the note itself. Choose **Summary** from a column's menu to count, sum or average all matching notes, even beyond the view's limit.
+- **Embed a base** with `![[Name.base]]` on its own line, or `![[Name.base#View]]` for one view. You can also write the YAML directly in a ```` ```base ```` block. In an embed, `this` is the note you're reading, so `file.hasLink(this.file)` lists notes that link here.
+
 ## Sync
 
 Corvus can keep the notes folder in a private GitHub repository, so it is backed up and the same on every computer. It uses `git` and the GitHub CLI (`gh`).

@@ -1207,5 +1207,20 @@
   "Includes all matching notes, even beyond the limit.": "Includes all matching notes, even beyond the limit.",
   "Base": "Base",
   "%1 not found": "%1 not found",
-  "Edit this base in its note.": "Edit this base in its note."
+  "Edit this base in its note.": "Edit this base in its note.",
+  "has tag": "has tag",
+  "in folder": "in folder",
+  "links to": "links to",
+  "is": "is",
+  "is not": "is not",
+  "contains": "contains",
+  "does not contain": "does not contain",
+  "greater than": "greater than",
+  "less than": "less than",
+  "at least": "at least",
+  "at most": "at most",
+  "is empty": "is empty",
+  "is not empty": "is not empty",
+  "Add": "Add",
+  "Add expression": "Add expression"
 }

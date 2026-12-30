@@ -22,6 +22,9 @@ class BaseView : public QObject {
     Q_PROPERTY(QString sortColumn READ sortColumn WRITE setSortColumn NOTIFY sortChanged)
     Q_PROPERTY(bool sortAscending READ sortAscending WRITE setSortAscending NOTIFY sortChanged)
     Q_PROPERTY(QString thisPath READ thisPath WRITE setThisPath NOTIFY thisPathChanged)
+    // A hidden view (a tab in the background, a card scrolled off or folded)
+    // skips the work an index change asks for, and catches up when shown.
+    Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
     // YAML written in a note's ```base block, used when there is no source
     // file. Such a base is read-only: its changes go through the note.
     Q_PROPERTY(QString definition READ definition WRITE setDefinition NOTIFY definitionChanged)
@@ -61,6 +64,8 @@ public:
     void setSortAscending(bool ascending);
     // The note an embedded base sits in, for `this` in its expressions.
     QString thisPath() const { return m_thisPath; }
+    bool active() const { return m_active; }
+    void setActive(bool active);
     void setThisPath(const QString &path);
     QString definition() const { return m_source.isEmpty() ? m_text : QString(); }
     void setDefinition(const QString &text);
@@ -115,6 +120,7 @@ signals:
     void viewIndexChanged();
     void sortChanged();
     void thisPathChanged();
+    void activeChanged();
     void viewNameChanged();
     void definitionChanged();
     void resultChanged();
@@ -130,7 +136,7 @@ private:
     QUrl m_source;
     QString m_text, m_loadError, m_sortColumn, m_thisPath, m_viewName;
     void applyViewName();
-    bool m_sortAscending = true;
+    bool m_sortAscending = true, m_active = true, m_stale = false;
     int m_viewIndex = 0;
     BaseDefinition m_definition;
     BaseResult m_result;

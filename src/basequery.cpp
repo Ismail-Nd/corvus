@@ -81,15 +81,28 @@ const char *prelude = R"JS(
     },
     hasProperty: function (k) { return own.call(this.__props, k); }
   };
-  g.__context = function (file, props, formulas) {
+  // A note's objects, built once and kept while the note is unchanged.
+  var scopeHandler = {
+    has: function (t, k) { return typeof k === "string" && !own.call(params, k) && !(k in g); },
+    get: function (t, k) { return typeof k !== "string" ? undefined : own.call(t, k) ? t[k] : null; }
+  };
+  g.__prepare = function (file, props, dates) {
+    // Date properties arrive as text and become dates here; building them in
+    // C++ looked up the time zone for every value.
+    for (var i = 0; dates && i < dates.length; ++i) {
+      var d = g.date(props[dates[i]]);
+      if (d !== null) props[dates[i]] = d;
+    }
     Object.setPrototypeOf(file, fileProto);
     Object.defineProperty(file, "__props", { value: props });
-    var scope = new Proxy(props, {
-      has: function (t, k) { return typeof k === "string" && !own.call(params, k) && !(k in g); },
-      get: function (t, k) { return typeof k !== "string" ? undefined : own.call(t, k) ? t[k] : null; }
-    });
+    return { file: file, note: props, scope: new Proxy(props, scopeHandler) };
+  };
+  // What one run evaluates a note in: its objects, and formulas computed at
+  // most once each for this run.
+  g.__context = function (prepared, formulas, self) {
+    var file = prepared.file, props = prepared.note, scope = prepared.scope;
     var formula = {}, cache = {}, busy = {};
-    var ctx = { file: file, note: props, formula: formula, scope: scope, self: {} };
+    var ctx = { file: file, note: props, formula: formula, scope: scope, self: self };
     Object.keys(formulas).forEach(function (name) {
       Object.defineProperty(formula, name, { enumerable: true, get: function () {
         if (own.call(cache, name)) return cache[name];
@@ -308,6 +321,7 @@ BaseEngine::BaseEngine() {
     const QJSValue result = m_engine.evaluate(QString::fromUtf8(prelude));
     if (result.isError()) qWarning("Bases prelude: %s", qPrintable(result.toString()));
     m_makeContext = m_engine.globalObject().property("__context");
+    m_prepare = m_engine.globalObject().property("__prepare");
 }
 
 QJSValue BaseEngine::compile(const QString &expression, QString *error) {
@@ -324,6 +338,38 @@ QJSValue BaseEngine::compile(const QString &expression, QString *error) {
     }
     m_compiled.insert(source, fn);
     return fn;
+}
+
+// Builds JavaScript values directly: much quicker than toScriptValue for
+// the plain maps, lists, strings and dates a note gives.
+QJSValue BaseEngine::toJs(const QVariant &value) {
+    switch (value.typeId()) {
+    case QMetaType::UnknownType: return QJSValue(QJSValue::NullValue);
+    case QMetaType::QString: return QJSValue(value.toString());
+    case QMetaType::Double:
+    case QMetaType::Int:
+    case QMetaType::LongLong: return QJSValue(value.toDouble());
+    case QMetaType::Bool: return QJSValue(value.toBool());
+    case QMetaType::QStringList: {
+        const QStringList list = value.toStringList();
+        QJSValue array = m_engine.newArray(uint(list.size()));
+        for (int i = 0; i < list.size(); ++i) array.setProperty(quint32(i), list.at(i));
+        return array;
+    }
+    case QMetaType::QVariantList: {
+        const QVariantList list = value.toList();
+        QJSValue array = m_engine.newArray(uint(list.size()));
+        for (int i = 0; i < list.size(); ++i) array.setProperty(quint32(i), toJs(list.at(i)));
+        return array;
+    }
+    case QMetaType::QVariantMap: {
+        const QVariantMap map = value.toMap();
+        QJSValue object = m_engine.newObject();
+        for (auto it = map.cbegin(); it != map.cend(); ++it) object.setProperty(it.key(), toJs(it.value()));
+        return object;
+    }
+    default: return m_engine.toScriptValue(value);
+    }
 }
 
 BaseResult BaseEngine::run(const NoteIndex &index, const BaseDefinition &base, int viewNumber,
@@ -359,8 +405,23 @@ BaseResult BaseEngine::run(const NoteIndex &index, const BaseDefinition &base, i
     if (automatic) columns.append("file.name");
 
     QJSValue self = m_engine.newObject();
+    // Notes keep their objects between runs while nothing they show changed:
+    // the file, what its links reach, and the property types.
+    QString types;
+    for (const auto &row : index.propertyKeys())
+        types += row.value("key").toString() + '\x1f' + row.value("type").toString() + '\x1e';
+    // Deleted and renamed notes leave entries behind; start over now and then.
+    if (index.root != m_cacheRoot || types != m_cacheTypes || m_notes.size() > 2 * index.notes.size() + 64) {
+        m_notes.clear();
+        m_cacheRoot = index.root;
+        m_cacheTypes = types;
+    }
     const auto makeContext = [&](const QString &path) {
         const IndexedNote &note = index.notes[path];
+        const size_t stamp = qHashMulti(0, note.modified.toMSecsSinceEpoch(), note.size, note.title,
+                                        note.resolved, note.relativePath);
+        if (auto it = m_notes.constFind(path); it != m_notes.constEnd() && it->stamp == stamp)
+            return m_makeContext.call({it->prepared, formulas, self});
         const QFileInfo info(note.path);
         QStringList linkKeys, links;
         for (int i = 0; i < note.metadata.links.size(); ++i) {
@@ -386,21 +447,16 @@ BaseResult BaseEngine::run(const NoteIndex &index, const BaseDefinition &base, i
                                {"tags", note.metadata.tags}, {"links", links},
                                {"__tagPaths", note.tagPaths}, {"__linkKeys", linkKeys}};
         QVariantMap props;
+        QStringList dates;
         for (const auto &prop : note.metadata.properties) {
-            QVariant value = prop.value;
             const QString type = index.propertyType(prop.key);
-            if ((type == "date" || type == "datetime") && value.typeId() == QMetaType::QString) {
-                const QString text = value.toString().trimmed();
-                const QDateTime when = text.size() == 10
-                    ? QDateTime(QDate::fromString(text, Qt::ISODate), QTime(0, 0))
-                    : QDateTime::fromString(text, Qt::ISODate);
-                if (when.isValid()) value = when;
-            }
-            props.insert(prop.key, value);
+            if ((type == "date" || type == "datetime") && prop.value.typeId() == QMetaType::QString)
+                dates.append(prop.key);
+            props.insert(prop.key, prop.value);
         }
-        QJSValue ctx = m_makeContext.call({m_engine.toScriptValue(file), m_engine.toScriptValue(props), formulas});
-        ctx.setProperty("self", self);
-        return ctx;
+        const QJSValue prepared = m_prepare.call({toJs(file), toJs(props), toJs(dates)});
+        m_notes.insert(path, {stamp, prepared});
+        return m_makeContext.call({prepared, formulas, self});
     };
     if (!thisPath.isEmpty() && index.notes.contains(thisPath)) {
         const QJSValue own = makeContext(thisPath);
@@ -417,7 +473,8 @@ BaseResult BaseEngine::run(const NoteIndex &index, const BaseDefinition &base, i
                                {"folder", relative.section('/', 0, -2)}, {"ext", info.suffix()},
                                {"size", double(info.size())}, {"tags", QStringList()}, {"links", QStringList()},
                                {"__tagPaths", QStringList()}, {"__linkKeys", QStringList()}};
-        const QJSValue own = m_makeContext.call({m_engine.toScriptValue(file), m_engine.newObject(), formulas});
+        const QJSValue prepared = m_prepare.call({m_engine.toScriptValue(file), m_engine.newObject()});
+        const QJSValue own = m_makeContext.call({prepared, formulas, self});
         self.setProperty("file", own.property("file"));
         self.setProperty("note", own.property("note"));
         self.setProperty("formula", own.property("formula"));

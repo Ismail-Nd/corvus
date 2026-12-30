@@ -46,8 +46,9 @@ ships:
 | Showing it | `BasePane.qml` | A new tab kind, `base`, beside `pdf` and `image` in `Workspace::referenceKind`. |
 
 Expressions are evaluated on the GUI thread when the index or the `.base` file
-changes. That is fine for vaults of a few thousand notes. Moving it to a worker
-with its own engine is the step to take if that stops being true.
+changes, only for bases on screen. With the per-note cache that is about a
+tenth of a second for 5000 notes. Moving it to a worker with its own engine
+is the step to take if vaults grow well past that.
 
 ## Properties a base can use
 
@@ -90,4 +91,10 @@ property editor does.
    file. A base written in a note is changed in the note's text, not from its
    card. In the live editor the card covers the block's lines, which show
    again when the caret comes in.
-4. **Polish**: translations, README, performance on large vaults.
+4. **Polish**: a point-and-click filter builder, a README section, Danish,
+   and speed. Each note's JavaScript objects are built once and kept until
+   the note, what its links reach or the property types change; dates are
+   made in JavaScript, not as time-zone-aware `QDateTime`s. Over 5000 notes a
+   base now takes about 0.2 s the first time and 0.1 s after (from about 1.1
+   s and 0.9 s). A base that is not on screen (a background tab, a folded or
+   hidden card) skips index changes and catches up when it shows again.
