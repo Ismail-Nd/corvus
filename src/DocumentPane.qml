@@ -295,6 +295,9 @@ Item {
         typeof sansFamily === "string" && backend.editorFont === sansFamily ? 15 : 14)
     readonly property int footerHeight: 0
     readonly property int toolbarHeight: 0
+    // Settings › Editor › Letter and Word spacing, as percents of the text size.
+    readonly property real letterSpacingPx: hostWindow.settings ? editorFontPixelSize * hostWindow.settings.letterSpacing / 100 : 0
+    readonly property real wordSpacingPx: hostWindow.settings ? editorFontPixelSize * hostWindow.settings.wordSpacing / 100 : 0
     readonly property int editorWidth: Math.min(
         // Settings › Line width: 60, 72 or 88 characters, 0 for the full width.
         hostWindow.settings && hostWindow.settings.measure === 0 ? width
@@ -338,6 +341,7 @@ Item {
         id: writerFontMetrics
         font.family: backend.editorFont
         font.pixelSize: win.editorFontPixelSize
+        font.letterSpacing: win.letterSpacingPx
     }
 
     // Every hardcoded size in the interface is expressed at text scale 1.
@@ -1538,6 +1542,7 @@ Item {
                 objectName: "blockDecorations"
                 caret: editor.shownCaret
                 mode: win.viewMode
+                paragraphSpacing: win.hostWindow.settings ? win.hostWindow.settings.paragraphSpacing / 100 : 0
                 viewport: Qt.rect(0, editorFlick.contentY - editor.y, editor.width, editorFlick.height)
             }
             Repeater {
@@ -1922,6 +1927,8 @@ Item {
                 font.family: backend.editorFont
                 font.pixelSize: win.editorFontPixelSize
                 font.weight: Font.Normal
+                font.letterSpacing: win.letterSpacingPx
+                font.wordSpacing: win.wordSpacingPx
                 // Native rendering hints glyphs to the pixel grid, which is
                 // crispest at whole scale factors but misplaces and unevenly
                 // rasterizes glyphs at fractional ones (and goes stale when

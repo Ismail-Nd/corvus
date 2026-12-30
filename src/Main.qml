@@ -326,6 +326,21 @@ ApplicationWindow {
     onActiveFocusItemChanged: {
         for (const area of [sidebarIsland, noteList, rightIsland, documents])
             if (within(activeFocusItem, area)) lastFocus = activeFocusItem;
+        // The tab whose note has the keyboard is the active one. In a split a
+        // click lands on the other pane's editor before any handler around it
+        // sees the press, so commands, the status bar and the panel would
+        // otherwise keep acting on the pane that was active before.
+        if (within(activeFocusItem, documents)) Qt.callLater(followFocus);
+    }
+    function followFocus() {
+        if (!within(activeFocusItem, documents)) return;
+        for (let i = 0; i < documents.count; ++i) {
+            const pane = documents.itemAt(i);
+            if (pane && pane.visible && i !== workspace.activeIndex && within(activeFocusItem, pane)) {
+                workspace.activeIndex = i;
+                return;
+            }
+        }
     }
     function within(item, area) {
         while (item && item !== area) item = item.parent;

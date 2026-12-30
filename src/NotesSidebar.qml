@@ -928,12 +928,14 @@ Rectangle {
                 spacing: ui.s(6)
                 SideButton {
                     objectName: "settingsButton"
+                    visible: !sidebar.railed
                     iconName: "settings"; tooltip: qsTr("Settings (Ctrl+,)")
                     onClicked: sidebar.settingsRequested()
                 }
                 Label {
                     objectName: "noteCountLabel"
                     Layout.fillWidth: true
+                    Layout.leftMargin: sidebar.railed ? ui.s(4) : 0
                     font.features: ui.tabularNumbers
                     color: ui.muted; font.family: ui.uiFont; font.pixelSize: ui.caption
                     text: sidebar.library ? qsTr("%Ln notes", "", sidebar.library.noteCount) : ""
@@ -942,6 +944,7 @@ Rectangle {
                 SideButton {
                     id: syncButton
                     objectName: "syncButton"
+                    visible: !sidebar.railed
                     readonly property string state: sidebar.sync ? sidebar.sync.state : "off"
                     iconName: state === "off" ? "cloud" : state === "syncing" ? "sync"
                             : state === "offline" || state === "error" ? "cloud-off" : "cloud"

@@ -1,3 +1,4 @@
+#include "typography.h"
 #include "blockdecorations.h"
 #include <QHash>
 #include <QSet>
@@ -85,6 +86,14 @@ void BlockDecorations::applyMode() {
         highlighter->setViewMode(m_mode);
     scheduleSpacing();
     m_batch.start();
+}
+
+void BlockDecorations::setParagraphSpacing(qreal ems) {
+    ems = qBound<qreal>(0, ems, 3);
+    if (qFuzzyCompare(ems + 1, m_paragraphSpacing + 1)) return;
+    m_paragraphSpacing = ems;
+    scheduleSpacing();
+    emit paragraphSpacingChanged();
 }
 
 void BlockDecorations::setMode(const QString &mode) {
@@ -301,7 +310,7 @@ void BlockDecorations::refresh() {
         // block's top can't say how much: block margins overlap blocks.)
         const auto next = block.next();
         if (const int lines = block.layout()->lineCount()) {
-            const qreal leading = 0.4 * block.layout()->lineAt(lines - 1).height();
+            const qreal leading = (Typography::lineRatio() - 1) * block.layout()->lineAt(lines - 1).height();
             box.adjust(0, -leading / 2, 0, leading / 2);
         }
         const QString line = block.text();
@@ -486,7 +495,7 @@ void BlockDecorations::applySpacing() {
     const QFont font = m_doc->defaultFont();
     const qreal base = font.pixelSize() > 0 ? font.pixelSize() : QFontInfo(font).pixelSize();
     // The editor's lines are 140 % of the font's height (Backend's typography).
-    const qreal line = QFontMetricsF(font).height() * 1.4;
+    const qreal line = QFontMetricsF(font).height() * Typography::lineRatio();
     const bool live = m_mode != QLatin1String("source");
     // Qt collapses margins: the gap between two blocks is the larger of the
     // upper one's bottom and the lower one's top. Every block's bottom margin
@@ -523,6 +532,9 @@ void BlockDecorations::applySpacing() {
                 }
             }
         }
+        // The blank line that separates two paragraphs takes the extra room.
+        if (blank && !firstContent && m_paragraphSpacing > 0)
+            want.top = qMax(want.top, m_paragraphSpacing * base);
         if (!blank)
             firstContent = false;
         previousBlank = blank;

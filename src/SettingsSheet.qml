@@ -380,6 +380,36 @@ Popup {
     }
     function chooseFont() { fontPicker.open(); }
 
+    // A slider with its value beside it, for the text spacing rows.
+    component SpacingSlider: RowLayout {
+        id: spacing
+        property real from: 0
+        property real to: 100
+        property real stepSize: 1
+        property real value: 0
+        property string suffix: "%"
+        property real shown: value
+        signal moved(real value)
+        spacing: sheet.ui.gap8
+        Slider {
+            id: slider
+            Layout.preferredWidth: sheet.ui.s(170)
+            from: spacing.from; to: spacing.to; stepSize: spacing.stepSize
+            snapMode: Slider.SnapAlways
+            value: spacing.value
+            onMoved: spacing.moved(value)
+        }
+        Text {
+            Layout.preferredWidth: sheet.ui.s(48)
+            horizontalAlignment: Text.AlignRight
+            text: (spacing.shown > 0 && spacing.from < 0 ? "+" : "") + Math.round(spacing.shown) + spacing.suffix
+            color: sheet.ui.text
+            font.family: sheet.ui.uiFont
+            font.pixelSize: sheet.ui.small
+            font.features: sheet.ui.tabularNumbers
+        }
+    }
+
     component IconButton: OutlineIconButton {
         iconColor: sheet.ui.text
         radius: sheet.ui.radiusSmall
@@ -417,13 +447,14 @@ Popup {
             SettingsRow {
                 ui: sheet.ui
                 label: qsTr("Font")
-                description: qsTr("Mono, Sans and Serif set their own text size and line spacing.")
+                description: qsTr("Inter and Poppins come with Corvus. Other… picks any installed font.")
                 SettingsSegmented {
                     ui: sheet.ui
                     objectName: "fontPreset"
                     value: sheet.store.fontPreset
                     options: [{ value: "mono", label: qsTr("Mono") }, { value: "sans", label: qsTr("Sans") },
-                              { value: "serif", label: qsTr("Serif") }, { value: "custom", label: qsTr("Other…") }]
+                              { value: "serif", label: qsTr("Serif") }, { value: "inter", label: "Inter" },
+                              { value: "poppins", label: "Poppins" }, { value: "custom", label: qsTr("Other…") }]
                     onPicked: function(v) { if (v === "custom") sheet.chooseFont(); else sheet.store.setFontPreset(v); }
                 }
             }
@@ -484,6 +515,63 @@ Popup {
                     options: [{ value: 60, label: "60" }, { value: 72, label: "72" },
                               { value: 88, label: "88" }, { value: 0, label: qsTr("Full") }]
                     onPicked: function(v) { sheet.store.set("measure", v); }
+                }
+            }
+            SettingsRow {
+                ui: sheet.ui
+                label: qsTr("Line spacing")
+                description: qsTr("Room between the lines of a paragraph.")
+                SpacingSlider {
+                    objectName: "lineSpacing"
+                    from: 100; to: 220; stepSize: 5
+                    value: sheet.store.lineSpacing
+                    onMoved: v => sheet.store.setLineSpacing(v)
+                }
+            }
+            SettingsRow {
+                ui: sheet.ui
+                label: qsTr("Paragraph spacing")
+                description: qsTr("Extra room at the blank line between paragraphs.")
+                SpacingSlider {
+                    objectName: "paragraphSpacing"
+                    from: 0; to: 200; stepSize: 10
+                    value: sheet.store.paragraphSpacing
+                    onMoved: v => sheet.store.set("paragraphSpacing", v)
+                }
+            }
+            SettingsRow {
+                ui: sheet.ui
+                label: qsTr("Letter spacing")
+                description: qsTr("Room between letters, as a share of the text size.")
+                SpacingSlider {
+                    objectName: "letterSpacing"
+                    from: -5; to: 15; stepSize: 1
+                    value: sheet.store.letterSpacing
+                    onMoved: v => sheet.store.set("letterSpacing", v)
+                }
+            }
+            SettingsRow {
+                ui: sheet.ui
+                label: qsTr("Word spacing")
+                description: qsTr("Extra room between words, as a share of the text size.")
+                SpacingSlider {
+                    objectName: "wordSpacing"
+                    from: 0; to: 60; stepSize: 5
+                    value: sheet.store.wordSpacing
+                    onMoved: v => sheet.store.set("wordSpacing", v)
+                }
+            }
+            SettingsRow {
+                ui: sheet.ui
+                label: qsTr("Reset spacing")
+                description: qsTr("Back to Corvus's own spacing.")
+                DialogButton {
+                    ui: sheet.ui
+                    objectName: "resetSpacing"
+                    text: qsTr("Reset")
+                    enabled: sheet.store.lineSpacing !== 140 || sheet.store.letterSpacing !== 0
+                             || sheet.store.wordSpacing !== 0 || sheet.store.paragraphSpacing !== 0
+                    onClicked: sheet.store.resetSpacing()
                 }
             }
             SettingsRow {

@@ -1,3 +1,4 @@
+#include "typography.h"
 #include "renderservice.h"
 #include "markdownmetadata.h"
 
@@ -302,7 +303,7 @@ void RenderService::refresh() {
 
     QFont measure = m_doc->defaultFont();
     measure.setPixelSize(100);
-    const qreal lineRatio = 1.4 * QFontMetricsF(measure).height() / 100;
+    const qreal lineRatio = Typography::lineRatio() * QFontMetricsF(measure).height() / 100;
     struct Overlay { const Snippet *item; QSizeF size; bool preview; bool inlineMath; QString error; };
     QList<Overlay> overlays;
     // Reserve a virtual trailing line in the layout only. Leave actual IME

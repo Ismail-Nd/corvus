@@ -109,7 +109,7 @@ struct Reader {
                        "s {color:%6;} code {font-family:monospace;font-size:%7px;background-color:%8;}"
                        "pre {margin:0;line-height:%9px;} li {margin-bottom:%10px;}"
                        "th,td {font-size:%11px;} th {background-color:%12;}</style>")
-            .arg(fg.name(), QString::number(base), QString::number(px(.85)),
+            .arg(fg.name(), QString::number(base), QString::number(options.value("paragraphGap", px(.85)).toInt()),
                  QString::number(options.value("lineHeight", px(1.7)).toInt()), accent.name(), muted,
                  QString::number(px(.88)), blend(bg, fg, .08), QString::number(px(1.5)),
                  QString::number(px(.25)), QString::number(px(.93)), blend(bg, fg, .04));

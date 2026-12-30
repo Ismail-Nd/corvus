@@ -9,6 +9,7 @@ TEMPLATE = app
 
 HEADERS += \
     src/backend.h \
+    src/typography.h \
     src/cli.h \
     src/markdownhighlighter.h \
     src/systemtheme.h

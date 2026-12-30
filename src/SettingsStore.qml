@@ -35,6 +35,23 @@ QtObject {
     property string indent: read("prefs/indent", "tab")
     property bool openHome: read("prefs/openHome", true)
     property bool autoOpenSource: read("prefs/autoOpenSource", false)
+    // Text spacing (Settings › Editor). Line spacing is a percent of the
+    // font's line height and lives in the C++ editor, so it goes through
+    // backend.setLineSpacing; the rest are percents of the text size.
+    property int lineSpacing: readNumber("prefs/lineSpacing", 140)
+    property int letterSpacing: readNumber("prefs/letterSpacing", 0)
+    property int wordSpacing: readNumber("prefs/wordSpacing", 0)
+    property int paragraphSpacing: readNumber("prefs/paragraphSpacing", 0)
+    function setLineSpacing(percent) {
+        lineSpacing = percent;
+        if (typeof backend !== "undefined" && backend.setLineSpacing) backend.setLineSpacing(percent);
+    }
+    function resetSpacing() {
+        setLineSpacing(140);
+        set("letterSpacing", 0);
+        set("wordSpacing", 0);
+        set("paragraphSpacing", 0);
+    }
     // The Created · Edited line under a note's title.
     property bool showMetaLine: read("prefs/showMetaLine", true)
 
@@ -58,7 +75,9 @@ QtObject {
         showMetaLine: "prefs/showMetaLine", newNoteLocation: "prefs/newNoteLocation",
         newNoteFolder: "prefs/newNoteFolder", attachmentsFolder: "attachmentsFolder",
         linkFormat: "prefs/linkFormat", linkStyle: "prefs/linkStyle",
-        updateLinksOnRename: "prefs/updateLinksOnRename", confirmTrash: "prefs/confirmTrash"
+        updateLinksOnRename: "prefs/updateLinksOnRename", confirmTrash: "prefs/confirmTrash",
+        letterSpacing: "prefs/letterSpacing", wordSpacing: "prefs/wordSpacing",
+        paragraphSpacing: "prefs/paragraphSpacing"
     })
     function set(name, value) {
         store[name] = value;
@@ -72,11 +91,17 @@ QtObject {
     readonly property string sansFont: typeof sansFamily === "string" ? sansFamily : "sans-serif"
     readonly property string serifFont: typeof serifFamily === "string" ? serifFamily : "serif"
     readonly property string editorFont: typeof backend !== "undefined" ? backend.editorFont : monoFont
+    // Bundled with Corvus (main.cpp), so they are always there.
+    readonly property string interFont: "Inter"
+    readonly property string poppinsFont: "Poppins"
     readonly property string fontPreset: editorFont === monoFont ? "mono"
+                                       : editorFont === interFont ? "inter"
+                                       : editorFont === poppinsFont ? "poppins"
                                        : editorFont === sansFont ? "sans"
                                        : editorFont === serifFont ? "serif" : "custom"
     function setFontPreset(preset) {
-        const family = preset === "sans" ? sansFont : preset === "serif" ? serifFont : monoFont;
+        const family = preset === "sans" ? sansFont : preset === "serif" ? serifFont
+                     : preset === "inter" ? interFont : preset === "poppins" ? poppinsFont : monoFont;
         if (typeof backend !== "undefined") backend.editorFont = family;
     }
 

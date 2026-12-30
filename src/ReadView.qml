@@ -23,12 +23,16 @@ Flickable {
     readonly property string formulaSource: formulae.masked
     readonly property var page: formulae.expand(renderPage, base, Math.max(1, body.width),
                                                Math.max(1, height * .7), formulae.revision)
+    // Settings › Editor spacing, which the reading view follows too.
+    readonly property var spacing: pane.hostWindow ? pane.hostWindow.settings : null
+    readonly property real lineScale: spacing ? spacing.lineSpacing / 140 : 1
     readonly property var renderPage: {
         return renderer.render(pane.library, compact ? preview.url : pane.backend.fileUrl,
             compact ? formulaSource : embeds.masked, {
                 revision: revision, size: base, width: Math.round(body.width), maxHeight: Math.round(height * .7),
                 lineHeight: compact ? ui.s(20) : Math.round(base * (typeof serifFamily === "string"
-                    && pane.backend.editorFont === serifFamily ? 1.6 : 1.7)),
+                    && pane.backend.editorFont === serifFamily ? 1.6 : 1.7) * lineScale),
+                paragraphGap: Math.round(base * (0.85 + (spacing && !compact ? spacing.paragraphSpacing / 100 : 0))),
                 palette: ui.colors, foreground: ui.text, background: ui.page,
                 light: ui.light, accent: ui.accent, attachments: host.attachmentsFolder || pane.backend.uiState("attachmentsFolder", "attachments"),
                 folds: folds
@@ -140,6 +144,8 @@ Flickable {
         wrapMode: TextEdit.Wrap
         font.family: reader.pane.backend.editorFont
         font.pixelSize: reader.base
+        font.letterSpacing: reader.spacing && !reader.compact ? reader.base * reader.spacing.letterSpacing / 100 : 0
+        font.wordSpacing: reader.spacing && !reader.compact ? reader.base * reader.spacing.wordSpacing / 100 : 0
         color: reader.ui.text
         selectionColor: reader.pane.selectionFill
         selectedTextColor: reader.pane.selectionTextColor

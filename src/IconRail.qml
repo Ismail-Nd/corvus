@@ -62,12 +62,23 @@ Island {
         RailButton { objectName: "railGraph"; iconName: "link"; tooltip: qsTr("Graph (Ctrl+G)"); onClicked: rail.host.commandRegistry.run("open-graph") }
         Item { Layout.fillHeight: true }
         RailButton {
+            id: syncButton
             objectName: "railSync"
             readonly property string state: rail.sync ? rail.sync.state : "off"
             iconName: state === "syncing" ? "sync" : state === "offline" || state === "error" ? "cloud-off" : "cloud"
             iconColor: state === "error" ? rail.ui.danger : state === "off" ? rail.ui.muted
                      : state === "pending" || state === "offline" ? "#d8a23a" : rail.ui.accent
-            tooltip: state === "off" ? qsTr("Sync: back up this vault to GitHub") : qsTr("Sync")
+            tooltip: state === "off" ? qsTr("Sync: back up this vault to GitHub")
+                   : state === "syncing" ? qsTr("Syncing…")
+                   : state === "pending" ? qsTr("Sync: changes waiting")
+                   : state === "offline" ? qsTr("Sync: offline, changes kept")
+                   : state === "error" ? qsTr("Sync: %1").arg(rail.sync.message)
+                   : qsTr("Sync: backed up")
+            RotationAnimator on rotation {
+                from: 0; to: -360; duration: 1100; loops: Animation.Infinite
+                running: syncButton.state === "syncing"
+                onRunningChanged: if (!running) syncButton.rotation = 0
+            }
             onClicked: rail.host.runCommand("sync-settings")
         }
         RailButton { objectName: "railSettings"; iconName: "settings"; tooltip: qsTr("Settings (Ctrl+,)"); onClicked: rail.host.runCommand("settings") }

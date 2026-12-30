@@ -139,10 +139,7 @@ int main(int argc, char *argv[]) {
     app.setDesktopFileName(QStringLiteral("corvus"));
     app.setWindowIcon(QIcon::fromTheme(QStringLiteral("corvus")));
 
-    QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/IBMPlexMono-Regular.ttf"));
-    QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/IBMPlexMono-Italic.ttf"));
-    QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/IBMPlexMono-Bold.ttf"));
-    QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/IBMPlexMono-BoldItalic.ttf"));
+    Backend::loadBundledFonts();
     app.setOrganizationName(QStringLiteral("Corvus"));
     app.setOrganizationDomain(QStringLiteral("corvus.app"));
 

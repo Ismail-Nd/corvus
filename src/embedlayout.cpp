@@ -1,3 +1,4 @@
+#include "typography.h"
 #include "embedlayout.h"
 #include "boarditem.h"
 #include "noteslibrary.h"
@@ -209,7 +210,7 @@ bool EmbedLayout::space(QObject *document, const QVariantList &cards) {
             formats.append({0, block.length() - 1, format});
             QFont font = doc->defaultFont();
             font.setPixelSize(100);
-            const auto size = qMax(1, qCeil(height * 100 / (1.4 * QFontMetricsF(font).height())));
+            const auto size = qMax(1, qCeil(height * 100 / (Typography::lineRatio() * QFontMetricsF(font).height())));
             format.setProperty(QTextFormat::FontPixelSize, size);
             formats.append({0, 1, format});
             next << block;

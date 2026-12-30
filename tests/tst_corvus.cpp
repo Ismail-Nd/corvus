@@ -1111,6 +1111,143 @@ private slots:
         QTRY_VERIFY(table->property("contentY").toReal() > top + 50);
     }
 
+    // F2 and the palette's Rename note both name the open note in place.
+    void renamesTheOpenNote() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Lake.md");
+        writeFile(path, "Calm water\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        QTRY_COMPARE(notes.library->noteCount(), 1);
+        // F2 from the editor names the note in the sidebar.
+        QTest::keyClick(notes.window, Qt::Key_F2);
+        auto *field = findInWindow<QQuickItem *>(notes.window, "renameField");
+        QTRY_VERIFY(field && field->isVisible());
+        QTRY_VERIFY(field->hasActiveFocus());
+        typeInto(notes.window, "Pond");
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_VERIFY(QFileInfo::exists(dir.filePath("Pond.md")));
+        QCOMPARE(notes.currentPath(), dir.filePath("Pond.md"));
+        // From the command palette.
+        editor = notes.editor();
+        editor->forceActiveFocus();
+        auto *palette = findInWindow<QObject *>(notes.window, "commandPalette");
+        QTest::keyClick(notes.window, Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(palette->property("opened").toBool());
+        typeInto(notes.window, "Rename note");
+        QTest::qWait(100);
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        field = findInWindow<QQuickItem *>(notes.window, "renameField");
+        QTRY_VERIFY(field && field->isVisible() && field->hasActiveFocus());
+        typeInto(notes.window, "Marsh");
+        QTest::keyClick(notes.window, Qt::Key_Return);
+        QTRY_VERIFY(QFileInfo::exists(dir.filePath("Marsh.md")));
+        QCOMPARE(notes.currentPath(), dir.filePath("Marsh.md"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // In a split, a click puts the caret where it lands in that pane's note,
+    // and typing goes there; switching tabs in a pane keeps the keyboard in it.
+    void focusesTheClickedPaneInASplit() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("Left.md"), "left side text\n");
+        writeFile(dir.filePath("Right.md"), "right side text\n");
+        writeFile(dir.filePath("Other.md"), "other note\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        QVERIFY(notes.open(dir.filePath("Left.md")));
+        QVERIFY(notes.open(dir.filePath("Right.md")));
+        auto *workspace = workspaceOf(notes);
+        workspace->dropNotes({workspace->activeIndex()}, {}, 0, 0, "right", false);
+        QTRY_COMPARE(workspace->panes().size(), 2);
+        QTest::qWait(400);
+        const auto editorIn = [&](int pane) -> QQuickItem * {
+            auto *container = notes.window->property("paneContainer").value<QQuickItem *>();
+            QVariant item;
+            QMetaObject::invokeMethod(container, "itemAt", Q_RETURN_ARG(QVariant, item),
+                                      Q_ARG(QVariant, workspace->panes().at(pane).toMap().value("active")));
+            auto *paneItem = item.value<QQuickItem *>();
+            return paneItem ? findInWindow<QQuickItem *>(paneItem, "sourceEditor") : nullptr;
+        };
+        auto *left = editorIn(0), *right = editorIn(1);
+        QVERIFY(left && right && left != right);
+        const auto clickAt = [&](QQuickItem *editor, int position) {
+            QRectF box;
+            QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, box), Q_ARG(int, position));
+            QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier, editor->mapToScene(box.center()).toPoint());
+        };
+        for (int round = 0; round < 2; ++round) {
+            clickAt(left, 4);
+            QTRY_VERIFY(left->hasActiveFocus());
+            QCOMPARE(workspace->activePane(), 0);
+            QTest::keyClick(notes.window, Qt::Key_X);
+            QVERIFY2(left->property("text").toString().startsWith("leftx"), qPrintable(left->property("text").toString()));
+            QTest::keyClick(notes.window, Qt::Key_Backspace);
+            clickAt(right, 5);
+            QTRY_VERIFY(right->hasActiveFocus());
+            QCOMPARE(workspace->activePane(), 1);
+            QTest::keyClick(notes.window, Qt::Key_X);
+            QVERIFY2(right->property("text").toString().startsWith("rightx"), qPrintable(right->property("text").toString()));
+            QTest::keyClick(notes.window, Qt::Key_Backspace);
+        }
+        // A tab opened in the right pane takes the keyboard there.
+        QVERIFY(notes.open(dir.filePath("Other.md")));
+        QCOMPARE(workspace->activePane(), 1);
+        auto *other = editorIn(1);
+        QTRY_VERIFY(other && other->hasActiveFocus());
+        // Clicking the left pane's tab bar gives the keyboard to the left note.
+        auto *island = findInWindow<QQuickItem *>(notes.window, "documentIsland");
+        auto *tab = findInWindow<QQuickItem *>(island, "tabPill");
+        QVERIFY(tab);
+        QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier, tab->mapToScene(tab->boundingRect().center()).toPoint());
+        QTRY_COMPARE(workspace->activePane(), 0);
+        QTRY_VERIFY(editorIn(0)->hasActiveFocus());
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // Inter and Poppins come with Corvus; the spacing settings reach the
+    // editor's lines, letters, words and paragraph gaps.
+    void bundledFontsAndTextSpacing() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Spacing.md");
+        writeFile(path, "First paragraph line\n\nSecond paragraph\n");
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *editor = notes.open(path);
+        QVERIFY(editor);
+        const QStringList families = QFontDatabase::families();
+        QVERIFY(families.contains("Inter"));
+        QVERIFY(families.contains("Poppins"));
+        auto *settings = notes.window->property("settings").value<QObject *>();
+        QVERIFY(settings);
+        auto *doc = editor->property("textDocument").value<QQuickTextDocument *>()->textDocument();
+        QTRY_COMPARE(doc->firstBlock().blockFormat().lineHeight(), 140.0);
+        const auto restore = qScopeGuard([&] { QMetaObject::invokeMethod(settings, "resetSpacing"); });
+        QVERIFY(QMetaObject::invokeMethod(settings, "setLineSpacing", Q_ARG(QVariant, 180)));
+        QTRY_COMPARE(doc->firstBlock().blockFormat().lineHeight(), 180.0);
+        QVERIFY(QMetaObject::invokeMethod(settings, "set", Q_ARG(QVariant, "letterSpacing"), Q_ARG(QVariant, 10)));
+        QVERIFY(QMetaObject::invokeMethod(settings, "set", Q_ARG(QVariant, "wordSpacing"), Q_ARG(QVariant, 20)));
+        const auto font = editor->property("font").value<QFont>();
+        QVERIFY(font.letterSpacing() > 0);
+        QVERIFY(font.wordSpacing() > 0);
+        const auto blank = doc->firstBlock().next();
+        QVERIFY(blank.text().isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(settings, "set", Q_ARG(QVariant, "paragraphSpacing"), Q_ARG(QVariant, 100)));
+        QTRY_VERIFY(doc->firstBlock().next().blockFormat().topMargin() > 5);
+        QVERIFY(QMetaObject::invokeMethod(settings, "resetSpacing"));
+        QTRY_COMPARE(doc->firstBlock().blockFormat().lineHeight(), 140.0);
+        QTRY_COMPARE(doc->firstBlock().next().blockFormat().topMargin(), 0.0);
+        QCOMPARE(editor->property("font").value<QFont>().letterSpacing(), 0.0);
+        // The presets include the bundled fonts.
+        QVERIFY(QMetaObject::invokeMethod(settings, "setFontPreset", Q_ARG(QVariant, "poppins")));
+        QTRY_COMPARE(editor->property("font").value<QFont>().family(), QString("Poppins"));
+        QCOMPARE(settings->property("fontPreset").toString(), QString("poppins"));
+        QVERIFY(QMetaObject::invokeMethod(settings, "setFontPreset", Q_ARG(QVariant, "mono")));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void searchesPdfBesideNote() {
         QTemporaryDir dir;
         const auto path = dir.filePath("Paper.pdf");
@@ -2199,6 +2336,7 @@ private slots:
 
     void initTestCase() {
         qputenv("QT_QUICK_CONTROLS_HOVER_ENABLED", "1");
+        Backend::loadBundledFonts();
         for (const char *scheme : {"http", "https", "mailto", "ftp"})
             QDesktopServices::setUrlHandler(scheme, &openedUrls, "open");
         qmlRegisterType<BlockDecorations>("Corvus.Editor", 1, 0, "BlockDecorations");
@@ -5313,6 +5451,7 @@ private slots:
         auto *section = findInWindow<QQuickItem *>(panel, "linkedFromSection");
         QCOMPARE(findInWindow<QQuickItem *>(section, "sectionCount")->property("text").toString(), QString("1"));
 
+        QTRY_COMPARE(notes.window->property("panelReveal").toReal(), 1.0);   // done sliding in
         const QPointF centre = card->mapToScene(QPointF(card->width() / 2, card->height() / 2));
         QTest::mouseClick(notes.window, Qt::LeftButton, Qt::NoModifier, centre.toPoint());
         QTRY_COMPARE(notes.currentPath(), daily);
@@ -9816,21 +9955,27 @@ private slots:
         QVERIFY(notes.open(directory.filePath("Note.md")));
         auto *sheet = findInWindow<QObject *>(notes.window, "settingsSheet");
         QVERIFY(sheet);
+        // The sheet takes the keyboard a moment after it reports opened.
+        const auto closeWithEscape = [&] {
+            for (int i = 0; i < 40 && sheet->property("visible").toBool(); ++i) {
+                QTest::keyClick(notes.window, Qt::Key_Escape);
+                QTest::qWait(50);
+            }
+            QVERIFY(!sheet->property("visible").toBool());
+        };
         QTest::keyClick(notes.window, Qt::Key_Comma, Qt::ControlModifier);
         QTRY_VERIFY(sheet->property("opened").toBool());
         // ↓ walks the page list.
         const QString first = sheet->property("page").toString();
         QTest::keyClick(notes.window, Qt::Key_Down);
         QTRY_VERIFY(sheet->property("page").toString() != first);
-        QTest::keyClick(notes.window, Qt::Key_Escape);
-        QTRY_VERIFY(!sheet->property("visible").toBool());
+        closeWithEscape();
 
-        auto *gear = findInWindow<QQuickItem *>(notes.window, "settingsButton");
+        auto *gear = findInWindow<QQuickItem *>(notes.window, "railSettings");
         QVERIFY(gear);
         clickItem(notes.window, gear);
         QTRY_VERIFY(sheet->property("opened").toBool());
-        QTest::keyClick(notes.window, Qt::Key_Escape);
-        QTRY_VERIFY(!sheet->property("visible").toBool());
+        closeWithEscape();
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
@@ -9865,8 +10010,18 @@ private slots:
         clickItem(notes.window, sheetItem(sheet, "segment:0"));
         QTRY_VERIFY(pane->property("editorWidth").toInt() > normal);
 
-        // Focus mode's dimming (W2-G's window.focusDimming) is set here too.
-        clickItem(notes.window, sheetItem(sheet, "segment:sentence"));
+        // Focus mode's dimming (W2-G's window.focusDimming) is set here too,
+        // further down the page.
+        auto *sentence = sheetItem(sheet, "segment:sentence");
+        for (QQuickItem *up = sentence->parentItem(); up; up = up->parentItem()) {
+            if (!up->inherits("QQuickFlickable")) continue;
+            auto *content = up->property("contentItem").value<QQuickItem *>();
+            const qreal y = sentence->mapToItem(content, QPointF(0, 0)).y();
+            up->setProperty("contentY", qMax(0.0, y - up->height() / 2));
+            break;
+        }
+        QTest::qWait(50);
+        clickItem(notes.window, sentence);
         QTRY_COMPARE(notes.window->property("focusDimming").toString(), QString("sentence"));
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }

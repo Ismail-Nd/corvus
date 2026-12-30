@@ -15,6 +15,9 @@ class BlockDecorations : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY modeChanged)
     Q_PROPERTY(int caret READ caret WRITE setCaret NOTIFY caretChanged)
+    // Extra room at each blank line between paragraphs, in ems
+    // (Settings › Editor › Paragraph spacing).
+    Q_PROPERTY(qreal paragraphSpacing READ paragraphSpacing WRITE setParagraphSpacing NOTIFY paragraphSpacingChanged)
     Q_PROPERTY(QPoint location READ location NOTIFY locationChanged)
     Q_PROPERTY(QRectF viewport READ viewport WRITE setViewport NOTIFY viewportChanged)
     Q_PROPERTY(int foldCount READ foldCount NOTIFY foldsChanged)
@@ -42,6 +45,8 @@ public:
     QPoint location() const { return m_location; }
     QRectF viewport() const { return m_viewport; }
     void setMode(const QString &mode);
+    qreal paragraphSpacing() const { return m_paragraphSpacing; }
+    void setParagraphSpacing(qreal ems);
     void setCaret(int position);
     void setViewport(const QRectF &rect);
     int rowCount(const QModelIndex &parent = {}) const override;
@@ -49,6 +54,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 signals:
     void modeChanged();
+    void paragraphSpacingChanged();
     void caretChanged();
     void locationChanged();
     void viewportChanged();
@@ -74,6 +80,7 @@ private:
     QTimer m_batch;
     QPointer<QTextDocument> m_doc;
     QString m_mode = QStringLiteral("live");
+    qreal m_paragraphSpacing = 0;
     int m_caret = 0;
     QPoint m_location{1, 1};
     QRectF m_viewport;

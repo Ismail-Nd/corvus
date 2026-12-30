@@ -93,6 +93,8 @@ public:
     Q_INVOKABLE QVariantMap titleLine() const;
     static QString tomlValue(const QString &text);
     static QFont printFont(const QFont &editorFont, qreal screenDpi);
+    // IBM Plex Mono, Inter and Poppins, which ship inside Corvus.
+    static void loadBundledFonts();
 
     Q_INVOKABLE void attachDocument(QObject *textDocument);
     Q_INVOKABLE void openDialog();
@@ -127,6 +129,8 @@ public:
     // kept apart from the notes. The fallback's type decides the value's.
     Q_INVOKABLE QVariant uiState(const QString &key, const QVariant &fallback) const;
     Q_INVOKABLE void setUiState(const QString &key, const QVariant &value);
+    // Settings › Editor › Line spacing, in percent, for every open note.
+    Q_INVOKABLE void setLineSpacing(int percent);
     void setWikiResolver(std::function<bool(const QString &)> resolver);
     Q_INVOKABLE QVariantMap emphasisSpanAt(int position, const QString &marker) const;
     Q_INVOKABLE int cursorPositionStep(int position, int direction) const;

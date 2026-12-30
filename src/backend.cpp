@@ -40,12 +40,20 @@
 
 #include "markdownhighlighter.h"
 #include "markdownmetadata.h"
+#include "typography.h"
 
-constexpr qreal typoraLineHeightPercent = 140;
+namespace {
+qreal &lineHeightSetting() {
+    static qreal percent = qBound<qreal>(100, QSettings().value("ui/prefs/lineSpacing", 140).toReal(), 250);
+    return percent;
+}
+}
+qreal Typography::lineHeightPercent() { return lineHeightSetting(); }
+void Typography::setLineHeightPercent(qreal percent) { lineHeightSetting() = qBound<qreal>(100, percent, 250); }
 
 static QTextBlockFormat lineHeightFormat() {
     QTextBlockFormat format;
-    format.setLineHeight(typoraLineHeightPercent, QTextBlockFormat::ProportionalHeight);
+    format.setLineHeight(Typography::lineHeightPercent(), QTextBlockFormat::ProportionalHeight);
     return format;
 }
 const QString lastSaveDirectorySetting = QStringLiteral("file/lastSaveDirectory");
@@ -838,6 +846,30 @@ QVariant Backend::uiState(const QString &key, const QVariant &fallback) const {
     if (fallback.typeId() == QMetaType::Bool)
         return value.toBool();
     return value;
+}
+
+void Backend::loadBundledFonts() {
+    static bool loaded = false;
+    if (loaded) return;
+    loaded = true;
+    for (const char *name : {"IBMPlexMono-Regular", "IBMPlexMono-Italic", "IBMPlexMono-Bold", "IBMPlexMono-BoldItalic",
+                             "Inter-Variable", "Inter-Italic-Variable", "Poppins-Regular", "Poppins-Italic",
+                             "Poppins-Medium", "Poppins-SemiBold", "Poppins-Bold", "Poppins-BoldItalic"})
+        QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/%1.ttf").arg(QLatin1String(name)));
+}
+
+void Backend::setLineSpacing(int percent) {
+    const qreal before = Typography::lineHeightPercent();
+    Typography::setLineHeightPercent(percent);
+    setUiState(QStringLiteral("prefs/lineSpacing"), Typography::lineHeightPercent());
+    if (qFuzzyCompare(before, Typography::lineHeightPercent()))
+        return;
+    QList<Backend *> documents{this};
+    if (auto *tabs = qobject_cast<Workspace *>(workspace()))
+        for (int i = 0; i < tabs->rowCount(); ++i)
+            if (!documents.contains(tabs->documentAt(i))) documents.append(tabs->documentAt(i));
+    for (auto *document : std::as_const(documents))
+        document->applyDocumentTypography();
 }
 
 void Backend::setUiState(const QString &key, const QVariant &value) {
@@ -1686,7 +1718,7 @@ void Backend::reapplyTypographyToChange() {
          block.isValid() && block.position() <= end; block = block.next()) {
         const QTextBlockFormat format = block.blockFormat();
         if (format.lineHeightType() != QTextBlockFormat::ProportionalHeight
-                || format.lineHeight() != typoraLineHeightPercent) {
+                || format.lineHeight() != Typography::lineHeightPercent()) {
             needed = true;
             break;
         }

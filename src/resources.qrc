@@ -196,5 +196,13 @@
         <file alias="fonts/IBMPlexMono-Italic.ttf">../fonts/IBMPlexMono-Italic.ttf</file>
         <file alias="fonts/IBMPlexMono-Bold.ttf">../fonts/IBMPlexMono-Bold.ttf</file>
         <file alias="fonts/IBMPlexMono-BoldItalic.ttf">../fonts/IBMPlexMono-BoldItalic.ttf</file>
+        <file alias="fonts/Inter-Variable.ttf">../fonts/Inter-Variable.ttf</file>
+        <file alias="fonts/Inter-Italic-Variable.ttf">../fonts/Inter-Italic-Variable.ttf</file>
+        <file alias="fonts/Poppins-Regular.ttf">../fonts/Poppins-Regular.ttf</file>
+        <file alias="fonts/Poppins-Italic.ttf">../fonts/Poppins-Italic.ttf</file>
+        <file alias="fonts/Poppins-Medium.ttf">../fonts/Poppins-Medium.ttf</file>
+        <file alias="fonts/Poppins-SemiBold.ttf">../fonts/Poppins-SemiBold.ttf</file>
+        <file alias="fonts/Poppins-Bold.ttf">../fonts/Poppins-Bold.ttf</file>
+        <file alias="fonts/Poppins-BoldItalic.ttf">../fonts/Poppins-BoldItalic.ttf</file>
     </qresource>
 </RCC>
