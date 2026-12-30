@@ -45,7 +45,7 @@ Item {
     property string cardKeys: "-"
     onFoundChanged: {
         const keys = found.cards.map(c => [c.target, c.anchor, c.picture || "", c.video || "", c.size || 0,
-                                           c.alt || "", c.board].join("\u0001")).join("\u0002")
+                                           c.alt || "", c.board, c.base, c.definition || ""].join("\u0001")).join("\u0002")
         if (keys !== cardKeys) {
             cardKeys = keys
             spans = found.cards
@@ -71,7 +71,9 @@ Item {
             if (!item) continue
             const height = Math.ceil(item.height + ui.gap12)
             sizes.push(height)
-            if (!reading && item.visible) spaces.push({start: item.span.start, height: height})
+            if (!reading && item.visible) spaces.push({
+                start: item.span.start, end: item.span.end, base: item.base, height: height
+            })
         }
         if (reading) {
             if (sizes.join() !== heights.join()) heights = sizes
@@ -101,11 +103,12 @@ Item {
             readonly property var span: embeds.spans[index] || modelData
             // Under a folded heading, the picture folds away with its line.
             property bool folded: false
+            readonly property bool base: modelData.base === true
             readonly property bool board: modelData.board === true
             readonly property string video: modelData.video || ""
             readonly property string picture: modelData.picture || ""
-            // A board, a video or a picture draws its own card; a note shows its text.
-            readonly property bool special: board || video !== "" || picture !== ""
+            // Only note embeds need an excerpt from the index.
+            readonly property bool special: base || board || video !== "" || picture !== ""
             readonly property var note: {
                 if (special) return {}
                 embeds.revision
@@ -127,7 +130,8 @@ Item {
                 : !folded && !embeds.pane.searchOpen && (embeds.editor.selectionEnd < span.start
                   || embeds.editor.selectionStart > span.end)
             width: embeds.width
-            height: board ? drawing.height : video !== "" ? player.height : picture !== "" ? photo.height : windowed.y + windowed.height + pad + (clipped ? embeds.ui.pillHeight : 0)
+            height: base ? database.height : board ? drawing.height : video !== "" ? player.height
+                : picture !== "" ? photo.height : windowed.y + windowed.height + pad + (clipped ? embeds.ui.pillHeight : 0)
             color: picture !== "" ? "transparent" : Qt.tint(embeds.ui.islandFill, embeds.ui.fill(.045))
             radius: embeds.ui.islandRadius
             border.color: picture !== "" ? "transparent" : embeds.ui.islandBorder
@@ -141,6 +145,22 @@ Item {
                 anchors.fill: parent
                 anchors.margins: -1
                 color: embeds.ui.page
+            }
+            Loader {
+                id: database
+                active: card.base
+                width: parent.width
+                sourceComponent: BaseEmbed {
+                    pane: embeds.pane
+                    descriptor: card.modelData
+                    reading: embeds.reading
+                    path: {
+                        if (!card.modelData.target) return ""
+                        embeds.revision
+                        return engine.basePath(embeds.pane.library, embeds.pane.backend.fileUrl, card.modelData.target)
+                    }
+                    onEditSource: embeds.pane.jumpTo(card.span.start + 1)
+                }
             }
             // YouTube: the thumbnail, title and channel, played on YouTube.
             Loader {

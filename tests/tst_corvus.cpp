@@ -1090,6 +1090,90 @@ private slots:
         QCOMPARE(view.updateView({{"limit", 3}})["error"].toString(), QString("Fix the base in Source first."));
     }
 
+    void basesEmbedInNotes() {
+        QTemporaryDir dir;
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        const QString hub = dir.filePath("Hub.md");
+        const QString block = "```base\nfilters: file.hasLink(this.file)\nviews:\n  - type: table\n    name: Links\n```";
+        writeFile(hub, ("# Hub\n![[Books.base#Shelf]]\n\n" + block + "\nafter\n").toUtf8());
+        writeFile(dir.filePath("One.md"), "---\nstatus: open\n---\nSee [[Hub]].\n");
+        writeFile(dir.filePath("Two.md"), "Nothing here.\n");
+        QVERIFY(QDir(dir.path()).mkpath("Lists/Deep"));
+        writeFile(dir.filePath("Lists/Deep/Books.base"),
+                  "filters: this.file.basename == \"Books\"\nviews:\n  - name: Table\n  - type: cards\n    name: Shelf\n");
+
+        EmbedLayout layout;
+        const QString text = QString::fromUtf8(readFile(hub));
+        const QVariantList cards = layout.scan(text, false)["cards"].toList();
+        QCOMPARE(cards.size(), 2);
+        QVERIFY(cards[0].toMap()["base"].toBool());
+        QCOMPARE(cards[0].toMap()["target"].toString(), QString("Books.base"));
+        QCOMPARE(cards[0].toMap()["anchor"].toString(), QString("Shelf"));
+        const QVariantMap fenced = cards[1].toMap();
+        QVERIFY(fenced["base"].toBool());
+        QCOMPARE(fenced["definition"].toString(), QString("filters: file.hasLink(this.file)\nviews:\n  - type: table\n    name: Links\n"));
+        QCOMPARE(text.mid(fenced["start"].toInt(), fenced["end"].toInt() - fenced["start"].toInt()), block);
+        // Reading keeps every later offset where it was.
+        const QString masked = layout.scan(text, true)["source"].toString();
+        QCOMPARE(masked.size(), text.size());
+        QVERIFY(!masked.contains("```base"));
+        QVERIFY(masked.endsWith("\nafter\n"));
+        // An unclosed block is still being written and shows nothing yet.
+        QCOMPARE(layout.scan("```base\nviews:\n", false)["cards"].toList().size(), 0);
+
+        Backend backend;
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(dir.path()));
+        NotesLibrary library(workspace);
+        QTRY_COMPARE(library.noteCount(), 3);
+        const QString books = layout.basePath(&library, QUrl::fromLocalFile(hub), "Books.base");
+        QCOMPARE(books, dir.filePath("Lists/Deep/Books.base"));
+        QCOMPARE(layout.basePath(&library, QUrl::fromLocalFile(hub), "Lists/Deep/Books"), books);
+        QVERIFY(layout.basePath(&library, QUrl::fromLocalFile(hub), "Missing.base").isEmpty());
+
+        // An inline base: `this` is the note that shows it.
+        BaseView inline_;
+        inline_.setLibrary(&library);
+        inline_.setThisPath(hub);
+        inline_.setDefinition(fenced["definition"].toString());
+        QTRY_COMPARE(inline_.rows().size(), 1);
+        QCOMPARE(inline_.rows()[0].toMap()["path"].toString(), dir.filePath("One.md"));
+        QCOMPARE(inline_.definition(), fenced["definition"].toString());
+        QCOMPARE(inline_.updateView({{"limit", 1}})["error"].toString(), QString("Edit this base in its note."));
+        QVERIFY(inline_.setCell(dir.filePath("One.md"), "status", "closed")["ok"].toBool());
+        QTRY_VERIFY(readFile(dir.filePath("One.md")).contains("status: closed"));
+
+        // A base file opened on its own: `this` is the .base file. The
+        // anchor's view name picks the view.
+        BaseView file;
+        file.setLibrary(&library);
+        file.setViewName("shelf");
+        file.setSource(QUrl::fromLocalFile(books));
+        QTRY_COMPARE(file.rows().size(), 3);
+        QVERIFY2(file.error().isEmpty(), qPrintable(file.error()));
+        QCOMPARE(file.viewIndex(), 1);
+        QCOMPARE(file.viewType(), QString("cards"));
+        QVERIFY(file.definition().isEmpty());
+
+        // In the live editor the card keeps the fence's first line for its
+        // space and hides the YAML below it until the caret comes in.
+        QTextDocument document(text);
+        const auto visibleLines = [&] {
+            QStringList lines;
+            for (auto b = document.begin(); b.isValid(); b = b.next())
+                if (b.isVisible()) lines << b.text();
+            return lines;
+        };
+        const QVariantMap span{{"start", fenced["start"]}, {"end", fenced["end"]}, {"base", true}, {"height", 120}};
+        EmbedLayout live;
+        QVERIFY(live.space(&document, {span}));
+        QCOMPARE(visibleLines(), (QStringList{"# Hub", "![[Books.base#Shelf]]", "", "```base", "after", ""}));
+        QVERIFY(EmbedLayout::covered(document.findBlock(fenced["start"].toInt()).next()));
+        live.space(&document, {});
+        QCOMPARE(visibleLines().size(), text.count('\n') + 1);
+        QVERIFY(!EmbedLayout::covered(document.findBlock(fenced["start"].toInt()).next()));
+    }
+
     void homeLargeVault() {
         QTemporaryDir dir;
         const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });

@@ -1204,5 +1204,8 @@
   "A formula name is letters, digits and _, starting with a letter.": "A formula name is letters, digits and _, starting with a letter.",
   "A formula with this name already exists.": "A formula with this name already exists.",
   "Enter a formula": "Enter a formula",
-  "Includes all matching notes, even beyond the limit.": "Includes all matching notes, even beyond the limit."
+  "Includes all matching notes, even beyond the limit.": "Includes all matching notes, even beyond the limit.",
+  "Base": "Base",
+  "%1 not found": "%1 not found",
+  "Edit this base in its note.": "Edit this base in its note."
 }

@@ -22,6 +22,11 @@ class BaseView : public QObject {
     Q_PROPERTY(QString sortColumn READ sortColumn WRITE setSortColumn NOTIFY sortChanged)
     Q_PROPERTY(bool sortAscending READ sortAscending WRITE setSortAscending NOTIFY sortChanged)
     Q_PROPERTY(QString thisPath READ thisPath WRITE setThisPath NOTIFY thisPathChanged)
+    // YAML written in a note's ```base block, used when there is no source
+    // file. Such a base is read-only: its changes go through the note.
+    Q_PROPERTY(QString definition READ definition WRITE setDefinition NOTIFY definitionChanged)
+    // The view to show first, by name (![[Books.base#Shelf]]); "" keeps viewIndex.
+    Q_PROPERTY(QString viewName READ viewName WRITE setViewName NOTIFY viewNameChanged)
     Q_PROPERTY(QVariantList views READ views NOTIFY definitionChanged)
     Q_PROPERTY(QString definitionText READ definitionText NOTIFY definitionChanged)
     Q_PROPERTY(QString viewType READ viewType NOTIFY resultChanged)
@@ -57,6 +62,10 @@ public:
     // The note an embedded base sits in, for `this` in its expressions.
     QString thisPath() const { return m_thisPath; }
     void setThisPath(const QString &path);
+    QString definition() const { return m_source.isEmpty() ? m_text : QString(); }
+    void setDefinition(const QString &text);
+    QString viewName() const { return m_viewName; }
+    void setViewName(const QString &name);
     QVariantList views() const;
     QString definitionText() const { return m_text; }
     QString viewType() const;
@@ -106,6 +115,7 @@ signals:
     void viewIndexChanged();
     void sortChanged();
     void thisPathChanged();
+    void viewNameChanged();
     void definitionChanged();
     void resultChanged();
 
@@ -118,7 +128,8 @@ private:
     int currentView() const;
     QPointer<NotesLibrary> m_library;
     QUrl m_source;
-    QString m_text, m_loadError, m_sortColumn, m_thisPath;
+    QString m_text, m_loadError, m_sortColumn, m_thisPath, m_viewName;
+    void applyViewName();
     bool m_sortAscending = true;
     int m_viewIndex = 0;
     BaseDefinition m_definition;

@@ -1,5 +1,6 @@
 #include "typography.h"
 #include "blockdecorations.h"
+#include "embedlayout.h"
 #include <QHash>
 #include <QSet>
 #include "backend.h"
@@ -183,7 +184,7 @@ void BlockDecorations::applyFolds() {
     for (auto block = m_doc->begin(); block.isValid(); block = block.next()) {
         const int level = headingLevel(block);
         if (level && hiddenBelow && level <= hiddenBelow) hiddenBelow = 0;
-        const bool visible = hiddenBelow == 0;
+        const bool visible = hiddenBelow == 0 && !EmbedLayout::covered(block);
         if (block.isVisible() != visible) {
             block.setVisible(visible);
             if (from < 0) from = block.position();
@@ -318,6 +319,8 @@ void BlockDecorations::refresh() {
         const bool editing = block == active;
         const bool inside = block.previous().userState() >= MarkdownHighlighter::InsideFence;
         const bool fenced = block.userState() >= MarkdownHighlighter::InsideFence;
+        // A fence whose lines a card covers (a ```base block) is drawn by the card.
+        if (fenced && !inside && EmbedLayout::covered(block.next())) continue;
         if (inside || fenced) {
             calloutType.clear();
             alignment.clear();

@@ -12,7 +12,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 
-BaseView::BaseView(QObject *parent) : QObject(parent) {
+BaseView::BaseView(QObject *parent) : QObject(parent), m_definition(BaseDefinition::parse({})) {
     m_timer.setSingleShot(true);
     m_timer.setInterval(30);
     connect(&m_timer, &QTimer::timeout, this, &BaseView::evaluate);
@@ -75,6 +75,32 @@ void BaseView::setThisPath(const QString &path) {
     schedule();
 }
 
+void BaseView::setDefinition(const QString &text) {
+    if (!m_source.isEmpty() || text == m_text) return;
+    m_text = text;
+    m_loadError.clear();
+    m_definition = BaseDefinition::parse(m_text);
+    emit definitionChanged();
+    applyViewName();
+    schedule();
+}
+
+void BaseView::setViewName(const QString &name) {
+    if (name == m_viewName) return;
+    m_viewName = name;
+    emit viewNameChanged();
+    applyViewName();
+}
+
+void BaseView::applyViewName() {
+    if (m_viewName.isEmpty()) return;
+    for (int i = 0; i < m_definition.views.size(); ++i)
+        if (!m_definition.views.at(i).name.compare(m_viewName, Qt::CaseInsensitive)) {
+            setViewIndex(i);
+            return;
+        }
+}
+
 QVariantList BaseView::views() const {
     QVariantList list;
     for (const auto &view : m_definition.views)
@@ -119,6 +145,7 @@ void BaseView::load() {
     m_text = text;
     m_definition = BaseDefinition::parse(m_text);
     if (changed || !m_loadError.isEmpty()) emit definitionChanged();
+    if (changed) applyViewName();
     evaluate();
 }
 
@@ -141,7 +168,10 @@ void BaseView::evaluate() {
         const int view = qBound(0, m_viewIndex, int(definition.views.size()) - 1);
         if (!m_sortColumn.isEmpty() && view >= 0)
             definition.views[view].sort = {{BaseDefinition::columnId(m_sortColumn), m_sortAscending}};
-        m_result = m_engine.run(m_library->index(), definition, view, m_thisPath);
+        // `this` is the note showing the base, or else the .base file itself.
+        const QString self = !m_thisPath.isEmpty() ? m_thisPath
+            : m_source.isLocalFile() ? m_source.toLocalFile() : QString();
+        m_result = m_engine.run(m_library->index(), definition, view, self);
         for (const auto &row : std::as_const(m_result.rows))
             m_rows.append(QVariantMap{{"path", row.path}, {"url", QUrl::fromLocalFile(row.path)},
                                       {"values", row.values}, {"text", row.text},
@@ -358,6 +388,8 @@ QVariantList BaseView::availableColumns() const {
 }
 
 QVariantMap BaseView::writeRoot(const QVariantMap &root) {
+    if (!m_source.isLocalFile())
+        return {{"ok", false}, {"error", tr("Edit this base in its note.")}};
     if (!m_definition.error.isEmpty() || !m_loadError.isEmpty())
         return {{"ok", false}, {"error", tr("Fix the base in Source first.")}};
     return saveSource(BaseYaml::write(root));

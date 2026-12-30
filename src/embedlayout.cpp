@@ -7,6 +7,8 @@
 #include <QTextLayout>
 #include <QFontMetricsF>
 #include <QFileInfo>
+#include <QDir>
+#include <QDirIterator>
 #include <QRegularExpression>
 #include <algorithm>
 
@@ -33,6 +35,8 @@ QVariantMap EmbedLayout::scan(const QString &source, bool reading) const {
             const QString marker = u'\ue110' + QString::number(cards.size(), 36) + u'\ue111';
             QVariantMap card{{"start", start}, {"end", end}, {"target", link.target},
                              {"anchor", link.anchor}, {"marker", marker}, {"board", board}};
+            // ![[Books.base]] or ![[Books.base#View]] shows the base itself.
+            if (link.target.endsWith(QLatin1String(".base"), Qt::CaseInsensitive)) card["base"] = true;
             if (image) {
                 card["picture"] = link.target;
                 card["size"] = link.display.trimmed().toInt();   // ![[x.png|300]]
@@ -96,7 +100,57 @@ QVariantMap EmbedLayout::scan(const QString &source, bool reading) const {
             if (reading) masked.replace(start, end - start, marker.leftJustified(end - start));
         }
     }
+    // A ```base block holds a base's YAML and shows that base.
+    if (source.contains(QLatin1String("```base")) || source.contains(QLatin1String("~~~base"))) {
+        static const QRegularExpression opener(QStringLiteral(R"(^ {0,3}(`{3,}|~{3,})base[ \t]*$)"),
+                                               QRegularExpression::MultilineOption);
+        for (auto it = opener.globalMatch(source); it.hasNext();) {
+            const auto open = it.next();
+            const int start = int(open.capturedStart());
+            const QString fence = open.captured(1);
+            const int bodyStart = int(open.capturedEnd()) + 1;
+            const QRegularExpression closer(QStringLiteral("^ {0,3}%1%2*[ \t]*$")
+                                                .arg(QRegularExpression::escape(fence), QRegularExpression::escape(fence.left(1))),
+                                            QRegularExpression::MultilineOption);
+            const auto close = closer.match(source, qMin(bodyStart, int(source.size())));
+            if (!close.hasMatch()) break; // still being written
+            const int end = int(close.capturedEnd());
+            const QString marker = u'\ue110' + QString::number(cards.size(), 36) + u'\ue111';
+            cards << QVariantMap{{"start", start}, {"end", end}, {"target", QString()}, {"anchor", QString()},
+                                 {"marker", marker}, {"board", false}, {"base", true},
+                                 {"definition", source.mid(bodyStart, close.capturedStart() - bodyStart)}};
+            // The whole block becomes one marker line; following offsets stay put.
+            if (reading) masked.replace(start, end - start, marker.leftJustified(end - start));
+            it = opener.globalMatch(source, end);
+        }
+    }
     return {{"cards", cards}, {"source", masked}};
+}
+
+QString EmbedLayout::basePath(QObject *library, const QUrl &origin, const QString &target) const {
+    auto *notes = qobject_cast<NotesLibrary *>(library);
+    const QString root = notes ? notes->rootPath() : QString();
+    QString name = target.section('#', 0, 0).section('|', 0, 0).trimmed();
+    if (name.isEmpty()) return {};
+    if (!name.endsWith(QLatin1String(".base"), Qt::CaseInsensitive)) name += QLatin1String(".base");
+    QStringList candidates;
+    if (origin.isLocalFile()) candidates << QDir(QFileInfo(origin.toLocalFile()).absolutePath()).absoluteFilePath(name);
+    if (!root.isEmpty()) candidates << QDir(root).absoluteFilePath(name.startsWith('/') ? name.mid(1) : name);
+    for (const auto &path : std::as_const(candidates)) {
+        const QString clean = QDir::cleanPath(path);
+        if (QFileInfo(clean).isFile() && (root.isEmpty() || NoteIndex::inside(root, clean))) return clean;
+    }
+    // Like a wiki link, a bare name finds the file anywhere in the vault:
+    // the shortest path wins.
+    if (root.isEmpty() || name.contains('/')) return {};
+    QString best;
+    QDirIterator files(root, {name}, QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    while (files.hasNext()) {
+        const QString path = files.next();
+        if (QDir(root).relativeFilePath(path).startsWith('.') || path.contains(QLatin1String("/."))) continue;
+        if (best.isEmpty() || path.size() < best.size()) best = path;
+    }
+    return best;
 }
 
 QVariantMap EmbedLayout::content(QObject *library, const QUrl &origin, const QString &target,
@@ -166,7 +220,7 @@ QVariantMap EmbedLayout::content(QObject *library, const QUrl &origin, const QSt
 namespace {
 QTextDocument *textDocument(QObject *object) {
     auto *quick = qobject_cast<QQuickTextDocument *>(object);
-    return quick ? quick->textDocument() : nullptr;
+    return quick ? quick->textDocument() : qobject_cast<QTextDocument *>(object);
 }
 }
 
@@ -180,6 +234,14 @@ bool EmbedLayout::hidden(QObject *document, int position) const {
     auto *doc = textDocument(document);
     if (!doc || position < 0 || position >= doc->characterCount()) return false;
     return !doc->findBlock(position).isVisible();
+}
+
+namespace {
+struct CoveredByCard : QTextBlockUserData {};
+}
+
+bool EmbedLayout::covered(const QTextBlock &block) {
+    return block.isValid() && dynamic_cast<CoveredByCard *>(block.userData());
 }
 
 bool EmbedLayout::space(QObject *document, const QVariantList &cards) {
@@ -220,14 +282,54 @@ bool EmbedLayout::space(QObject *document, const QVariantList &cards) {
         layout->setFormats(formats);
         doc->markContentsDirty(block.position(), block.length());
     };
+    // A card over several lines (a ```base block) keeps its first line for
+    // the space and hides the rest; visibility is layout state, like folds.
+    QList<QTextBlock> cover;
+    int from = -1, to = -1;
+    const auto touch = [&](const QTextBlock &block) {
+        if (from < 0 || block.position() < from) from = block.position();
+        to = qMax(to, block.position() + block.length());
+    };
     for (const auto &card : cards) {
         const auto item = card.toMap();
         auto block = doc->findBlock(item["start"].toInt());
-        if (!block.isValid() || (!block.text().trimmed().startsWith("![") && item["video"].toString().isEmpty())) continue;
+        if (!block.isValid()) continue;
+        const QString line = block.text().trimmed();
+        const bool fenced = item["base"].toBool() && (line.startsWith("```") || line.startsWith("~~~"));
+        if (!line.startsWith("![") && item["video"].toString().isEmpty() && !fenced) continue;
         spaced.removeAll(block);
         setHeight(block, item["height"].toInt());
+        if (!fenced) continue;
+        const int end = item["end"].toInt();
+        for (auto rest = block.next(); rest.isValid() && rest.position() < end; rest = rest.next()) {
+            cover << rest;
+            if (!covered(rest)) rest.setUserData(new CoveredByCard);
+            if (rest.isVisible() && block.isVisible()) {
+                rest.setVisible(false);
+                touch(rest);
+            }
+        }
     }
     for (auto block : std::as_const(spaced)) setHeight(block, 0);
     spaced = next;
+    // Lines no card covers any more show again, unless a fold above hides them.
+    for (auto block : std::as_const(hiddenBlocks)) {
+        if (!block.isValid() || cover.contains(block)) continue;
+        block.setUserData(nullptr);
+        auto above = block.previous();
+        while (above.isValid() && covered(above)) above = above.previous();
+        const bool visible = !above.isValid() || above.isVisible();
+        if (block.isVisible() != visible) {
+            block.setVisible(visible);
+            touch(block);
+        }
+    }
+    hiddenBlocks = cover;
+    if (from >= 0) {
+        const int length = qMin(to, doc->characterCount()) - from;
+        doc->markContentsDirty(from, length);
+        emit doc->contentsChange(from, length, length);
+        changed = true;
+    }
     return changed;
 }

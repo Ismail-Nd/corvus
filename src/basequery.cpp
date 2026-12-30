@@ -73,7 +73,9 @@ const char *prelude = R"JS(
       f = String(f).replace(/^\/+|\/+$/g, "");
       return f === "" || this.folder === f || this.folder.indexOf(f + "/") === 0;
     },
+    toString: function () { return this.path; },
     hasLink: function (t) {
+      if (t && typeof t === "object" && t.path !== undefined) t = t.path;
       t = String(t).replace(/^\[\[|\]\]$/g, "").replace(/\.md$/i, "").toLowerCase();
       return this.__linkKeys.indexOf(t) >= 0;
     },
@@ -242,11 +244,18 @@ QString BaseDefinition::displayName(const QString &column) const {
 
 BaseDefinition BaseDefinition::parse(const QString &yaml) {
     BaseDefinition base;
+    // Even a base that does not read has one view, so a view index is valid.
+    const auto broken = [&base] {
+        BaseViewSpec view;
+        view.name = "Table";
+        base.views.append(view);
+        return base;
+    };
     const QVariant root = BaseYaml::parse(yaml, &base.error);
-    if (!base.error.isEmpty()) return base;
+    if (!base.error.isEmpty()) return broken();
     if (!root.isNull() && root.typeId() != QMetaType::QVariantMap) {
         base.error = QStringLiteral("A base is a map with filters, formulas and views");
-        return base;
+        return broken();
     }
     const QVariantMap map = root.toMap();
     base.root = map;
@@ -395,6 +404,20 @@ BaseResult BaseEngine::run(const NoteIndex &index, const BaseDefinition &base, i
     };
     if (!thisPath.isEmpty() && index.notes.contains(thisPath)) {
         const QJSValue own = makeContext(thisPath);
+        self.setProperty("file", own.property("file"));
+        self.setProperty("note", own.property("note"));
+        self.setProperty("formula", own.property("formula"));
+    } else if (!thisPath.isEmpty()) {
+        // A base on its own: `this` is the .base file, which has no
+        // properties, tags or links.
+        const QFileInfo info(thisPath);
+        const QString relative = index.root.isEmpty() ? info.fileName() : QDir(index.root).relativeFilePath(thisPath);
+        const QVariantMap file{{"name", info.fileName()}, {"basename", info.completeBaseName()},
+                               {"title", info.completeBaseName()}, {"path", relative},
+                               {"folder", relative.section('/', 0, -2)}, {"ext", info.suffix()},
+                               {"size", double(info.size())}, {"tags", QStringList()}, {"links", QStringList()},
+                               {"__tagPaths", QStringList()}, {"__linkKeys", QStringList()}};
+        const QJSValue own = m_makeContext.call({m_engine.toScriptValue(file), m_engine.newObject(), formulas});
         self.setProperty("file", own.property("file"));
         self.setProperty("note", own.property("note"));
         self.setProperty("formula", own.property("formula"));

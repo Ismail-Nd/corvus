@@ -82,6 +82,12 @@ property editor does.
    Unchecked). Summaries cover every row the filters keep, beyond the limit.
    Writing a change rewrites the file in a fixed key order and drops its
    comments, as Obsidian does.
-3. **Embeds**: `![[Reading.base]]` and a ```` ```base ```` block inside a note,
-   with `this` naming the note that shows it ("notes that link here").
+3. **Embeds**: a line that is only `![[Reading.base]]` (or
+   `![[Reading.base#View]]` for one view) shows the base inside the note, and
+   so does a ```` ```base ```` block holding the YAML itself. In an embed,
+   `this` is the note that shows it, so `file.hasLink(this.file)` lists the
+   notes that link here; in a base opened on its own, `this` is the `.base`
+   file. A base written in a note is changed in the note's text, not from its
+   card. In the live editor the card covers the block's lines, which show
+   again when the caret comes in.
 4. **Polish**: translations, README, performance on large vaults.

@@ -9,6 +9,8 @@
         <file>HomeToday.qml</file>
         <file>HomePane.qml</file>
         <file>BasePane.qml</file>
+        <file>BaseResults.qml</file>
+        <file>BaseEmbed.qml</file>
         <file>BaseToolbar.qml</file>
         <file>icons/filter.svg</file>
         <file>icons/formula.svg</file>
