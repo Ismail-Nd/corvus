@@ -1129,5 +1129,17 @@
   "Zoom to selection": "Zoom to selection",
   "“%1” goes to the desktop's trash, where you can restore it.": "“%1” goes to the desktop's trash, where you can restore it.",
   "“%1” isn't in this vault": "“%1” isn't in this vault",
-  "− Stop": "− Stop"
+  "− Stop": "− Stop",
+  "Could not create the base.": "Could not create the base.",
+  "Discard": "Discard",
+  "Discard changes to this base?": "Discard changes to this base?",
+  "Empty": "Empty",
+  "New base": "New base",
+  "No notes match this view.": "No notes match this view.",
+  "Only note properties can be edited here.": "Only note properties can be edited here.",
+  "Open Source to fix the base definition.": "Open Source to fix the base definition.",
+  "Open a notes folder first.": "Open a notes folder first.",
+  "The source has unsaved changes.": "The source has unsaved changes.",
+  "This base has no file.": "This base has no file.",
+  "This note is not in the notes folder.": "This note is not in the notes folder."
 }

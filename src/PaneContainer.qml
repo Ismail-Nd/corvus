@@ -159,6 +159,24 @@ Item {
                 }
             }
             DelegateChoice {
+                roleValue: "base"
+                delegate: BasePane {
+                    required property int paneId
+                    readonly property rect box: root.bounds(paneId)
+                    x: box.x + 1
+                    y: box.y + root.header + 1
+                    width: Math.max(0, box.width - 2)
+                    height: Math.max(0, box.height - root.header - ui.islandRadius)
+                    ui: root.ui
+                    host: root.host
+                    visible: !!root.panes[paneId] && root.panes[paneId].active === index
+                    TapHandler {
+                        acceptedButtons: Qt.AllButtons
+                        onPressedChanged: if (pressed) root.workspace.focusPane(parent.paneId)
+                    }
+                }
+            }
+            DelegateChoice {
                 delegate: ReferencePane {
                     required property int paneId
                     readonly property rect box: root.bounds(paneId)

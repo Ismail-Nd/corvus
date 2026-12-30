@@ -174,6 +174,7 @@ private:
     friend class CorvusTest;
     friend class Workspace;
     friend class NotesLibrary;
+    friend class BaseView;
 
     void loadDocumentText(const QString &text);
     qreal steppedTextZoom(int direction) const;

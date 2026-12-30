@@ -46,6 +46,8 @@
 #include "linkpreview.h"
 #include "vaultsync.h"
 #include "frontmatterwriter.h"
+#include "baseview.h"
+#include "baseyaml.h"
 #include "coverrenderer.h"
 #include "graphitem.h"
 #include "referenceimage.h"
@@ -825,6 +827,152 @@ private slots:
         QCOMPARE(file.readAll(), QByteArray(raw).replace("[ ] Read", "[x] Read"));
         QTRY_COMPARE(stats->summary()["taskCount"].toInt(), 0);
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    void basesReadTheirYaml() {
+        QString error;
+        const QVariantMap base = BaseYaml::parse(
+            "# comment\n"
+            "filters:\n"
+            "  and:\n"
+            "  - file.hasTag(\"book\")   # trailing comment\n"
+            "  - 'status != \"done\"'\n"
+            "  - title == \"a: b\"\n"
+            "formulas:\n"
+            "  left: pages - read\n"
+            "views:\n"
+            "  - type: table\n"
+            "    name: Reading\n"
+            "    order: [file.name, status, \"formula.left\"]\n"
+            "    sort:\n"
+            "      - property: status\n"
+            "        direction: DESC\n"
+            "    limit: 5\n"
+            "  - type: cards\n"
+            "    groupBy: {property: status, direction: ASC}\n", &error).toMap();
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        const QVariantList filters = base["filters"].toMap()["and"].toList();
+        QCOMPARE(filters, (QVariantList{"file.hasTag(\"book\")", "status != \"done\"", "title == \"a: b\""}));
+        QCOMPARE(base["formulas"].toMap()["left"].toString(), QString("pages - read"));
+        const QVariantList views = base["views"].toList();
+        QCOMPARE(views.size(), 2);
+        QCOMPARE(views[0].toMap()["order"].toList(), (QVariantList{"file.name", "status", "formula.left"}));
+        QCOMPARE(views[0].toMap()["sort"].toList()[0].toMap()["direction"].toString(), QString("DESC"));
+        QCOMPARE(views[0].toMap()["limit"].toDouble(), 5.0);
+        QCOMPARE(views[1].toMap()["groupBy"].toMap()["property"].toString(), QString("status"));
+        BaseYaml::parse("views:\n\t- type: table\n", &error);
+        QVERIFY(!error.isEmpty());
+        BaseYaml::parse("formulas:\n  text: |\n    hi\n", &error);
+        QVERIFY(!error.isEmpty());
+        // What write() gives back reads the same.
+        const QVariant again = BaseYaml::parse(BaseYaml::write(base), &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(again, QVariant(base));
+    }
+
+    void basesFilterSortAndEditNotes() {
+        QTemporaryDir dir;
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        const QString a = dir.filePath("Alpha.md"), b = dir.filePath("Beta.md"), d = dir.filePath("Projects/Delta.md");
+        writeFile(a, "---\nstatus: reading\npages: 300\nread: 100\ndue: 2026-01-10\ntags: [book]\n---\n# Alpha\n");
+        writeFile(b, "---\nstatus: done\npages: 200\nread: 200\ntags: [book]\n---\n# Beta\n");
+        writeFile(dir.filePath("Gamma.md"), "---\nstatus: reading\n---\n# Gamma\n");
+        QVERIFY(QDir(dir.path()).mkpath("Projects"));
+        writeFile(d, "---\nstatus: reading\npages: 50\nread: 0\ntags: [book/fiction]\n---\n# Delta\nSee [[Alpha]].\n");
+        const QString basePath = dir.filePath("Books.base");
+        writeFile(basePath,
+                  "filters:\n"
+                  "  and:\n"
+                  "    - file.hasTag(\"book\")\n"
+                  "    - 'status != \"done\"'\n"
+                  "formulas:\n"
+                  "  left: pages - read\n"
+                  "  size: if(formula.left > 100, \"long\", \"short\")\n"
+                  "properties:\n"
+                  "  status:\n"
+                  "    displayName: State\n"
+                  "views:\n"
+                  "  - type: table\n"
+                  "    name: Left\n"
+                  "    order: [file.name, status, formula.left, formula.size, missing]\n"
+                  "    sort:\n"
+                  "      - property: formula.left\n"
+                  "        direction: DESC\n"
+                  "  - type: table\n"
+                  "    name: Projects\n"
+                  "    filters: file.inFolder(\"Projects\") && file.hasLink(\"Alpha\")\n"
+                  "  - type: table\n"
+                  "    name: Due\n"
+                  "    filters: due && due < date(\"2026-02-01\") && missing == null\n"
+                  "  - type: cards\n"
+                  "    name: Broken\n"
+                  "    filters: 'status ==== 1'\n");
+        Backend backend;
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(dir.path()));
+        QCOMPARE(Workspace::referenceKind(QUrl::fromLocalFile(basePath)), QString("base"));
+        NotesLibrary library(workspace);
+        QTRY_COMPARE(library.noteCount(), 4);
+        BaseView view;
+        view.setLibrary(&library);
+        view.setSource(QUrl::fromLocalFile(basePath));
+        QTRY_COMPARE(view.rows().size(), 2);
+        QVERIFY2(view.error().isEmpty(), qPrintable(view.error()));
+        QCOMPARE(view.views().size(), 4);
+        const QVariantList columns = view.columns();
+        QCOMPARE(columns.size(), 5);
+        QCOMPARE(columns[1].toMap()["name"].toString(), QString("State"));
+        QVERIFY(columns[1].toMap()["editable"].toBool());
+        QVERIFY(!columns[2].toMap()["editable"].toBool());
+        const auto text = [&](int row) { return view.rows()[row].toMap()["text"].toStringList(); };
+        QCOMPARE(text(0), (QStringList{"Alpha", "reading", "200", "long", ""}));
+        QCOMPARE(text(1), (QStringList{"Delta", "reading", "50", "short", ""}));
+
+        // A header click sorts by that column instead.
+        view.setSortColumn("file.name");
+        view.setSortAscending(false);
+        QTRY_COMPARE(text(0).first(), QString("Delta"));
+
+        view.setViewIndex(1);
+        QTRY_COMPARE(view.rows().size(), 1);
+        QCOMPARE(view.rows()[0].toMap()["path"].toString(), d);
+        view.setViewIndex(2);
+        QTRY_COMPARE(view.rows().value(0).toMap()["path"].toString(), a);
+        QCOMPARE(view.rows().size(), 1);
+        view.setViewIndex(3);
+        QTRY_VERIFY(!view.error().isEmpty());
+        QCOMPARE(view.viewType(), QString("cards"));
+        view.setViewIndex(0);
+        QTRY_COMPARE(view.rows().size(), 2);
+
+        // Editing a cell writes the note, and the view follows the index.
+        QVariantMap result = view.setCell(a, "note.status", "done");
+        QVERIFY2(result["ok"].toBool(), qPrintable(result["error"].toString()));
+        QFile file(a);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(file.readAll().contains("status: done\n"));
+        file.close();
+        QTRY_COMPARE(view.rows().size(), 1);
+        result = view.setCell(d, "rating", "5");
+        QVERIFY2(result["ok"].toBool(), qPrintable(result["error"].toString()));
+        file.setFileName(d);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray delta = file.readAll();
+        QVERIFY2(delta.contains("rating: 5") && delta.endsWith("See [[Alpha]].\n"), delta.constData());
+        file.close();
+        QVERIFY(!view.setCell(d, "formula.left", "1")["ok"].toBool());
+
+        // The source can be rewritten from the tab.
+        result = view.saveSource("views:\n  - type: cards\n    name: All\n");
+        QVERIFY(result["ok"].toBool());
+        QTRY_COMPARE(view.rows().size(), 4);
+        QCOMPARE(view.viewType(), QString("cards"));
+
+        const QString created = view.createBase("", "Reading list");
+        QCOMPARE(created, dir.filePath("Reading list.base"));
+        QCOMPARE(view.createBase("", "Reading list"), dir.filePath("Reading list 2.base"));
+        QVERIFY(view.createBase("/tmp", "Elsewhere").isEmpty());
+        QCOMPARE(BaseDefinition::parse(BaseView::starterDefinition()).error, QString());
     }
 
     void homeLargeVault() {
@@ -2348,6 +2496,7 @@ private slots:
         qmlRegisterType<LinkPreview>("Corvus.Editor", 1, 0, "LinkPreview");
         qmlRegisterType<VaultSync>("Corvus.Editor", 1, 0, "VaultSync");
         qmlRegisterType<FrontmatterWriter>("Corvus.Editor", 1, 0, "FrontmatterWriter");
+        qmlRegisterType<BaseView>("Corvus.Editor", 1, 0, "BaseView");
         CoverRenderer::registerTypes();
         qmlRegisterType<GraphItem>("Corvus.Editor", 1, 0, "GraphItem");
         qmlRegisterType<ReferenceImage>("Corvus.Editor", 1, 0, "ReferenceImage");

@@ -157,6 +157,8 @@ QString Workspace::referenceKind(const QUrl &url) {
     const auto suffix = QFileInfo(url.toLocalFile()).suffix().toLower();
     if (suffix == "pdf")
         return "pdf";
+    if (suffix == "base")
+        return "base";
     static const QSet<QString> images{"png", "jpg", "jpeg", "webp", "gif", "svg"};
     return images.contains(suffix) ? QStringLiteral("image") : QString();
 }

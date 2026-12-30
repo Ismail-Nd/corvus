@@ -58,6 +58,7 @@ class NotesLibrary : public QObject {
 public:
     explicit NotesLibrary(Workspace *workspace);
     const NoteIndex &index() const { return m_index; }
+    Workspace *workspace() const { return m_workspace; }
     QString rootPath() const { return m_index.root; }
     bool indexing() const { return m_indexing; }
     int noteCount() const { return m_index.notes.size(); }

@@ -36,6 +36,7 @@
 #include "linkpreview.h"
 #include "vaultsync.h"
 #include "frontmatterwriter.h"
+#include "baseview.h"
 #include "coverrenderer.h"
 #include "graphitem.h"
 #include "referenceimage.h"
@@ -129,6 +130,7 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<LinkPreview>("Corvus.Editor", 1, 0, "LinkPreview");
     qmlRegisterType<VaultSync>("Corvus.Editor", 1, 0, "VaultSync");
     qmlRegisterType<FrontmatterWriter>("Corvus.Editor", 1, 0, "FrontmatterWriter");
+    qmlRegisterType<BaseView>("Corvus.Editor", 1, 0, "BaseView");
     CoverRenderer::registerTypes();
     qmlRegisterType<GraphItem>("Corvus.Editor", 1, 0, "GraphItem");
     qmlRegisterType<ReferenceImage>("Corvus.Editor", 1, 0, "ReferenceImage");

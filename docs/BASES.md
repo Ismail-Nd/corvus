@@ -1,0 +1,83 @@
+# Bases
+
+A base is a saved view of notes chosen and laid out by their properties: a
+table or cards, filtered, sorted and grouped, with computed columns. Editing a
+cell writes the note's front matter. Bases are `.base` files in the vault,
+written in the same YAML shape Obsidian uses, so a vault reads the same in
+both apps.
+
+```yaml
+filters:
+  and:
+    - file.hasTag("book")
+    - 'status != "dropped"'
+formulas:
+  pages_left: pages - read
+properties:
+  status:
+    displayName: Status
+views:
+  - type: table
+    name: Reading
+    order: [file.name, author, status, formula.pages_left]
+    sort:
+      - property: status
+        direction: ASC
+    groupBy:
+      property: status
+      direction: ASC
+    limit: 100
+  - type: cards
+    name: Shelf
+    image: cover
+```
+
+## How it is built
+
+No library offers Bases as a whole, so the parts come from what Corvus already
+ships:
+
+| Part | Piece | Notes |
+|---|---|---|
+| Reading `.base` files | `src/baseyaml.cpp` | A small parser for the YAML subset bases use: block maps and lists, flow `[a, b]` and `{k: v}`, quoted and plain scalars, comments. No new dependency. |
+| Choosing notes | `src/basequery.cpp` | Runs over the library's `NoteIndex` snapshot, which already has every note's properties, tags, links, folder and dates. |
+| Filters and formulas | `QJSEngine` (Qt QML) | Obsidian's expression syntax is close to JavaScript. Each expression compiles once into a function and runs per note, with `file`, `note`, `formula` and helpers such as `today()`, `date()`, `if()` and `link()`. |
+| Writing cells | `FrontmatterWriter::change` + `NotesLibrary::replaceInNote` | The same code as the property editor. A note open in a tab is edited in its editor, so the change joins its undo history. |
+| Showing it | `BasePane.qml` | A new tab kind, `base`, beside `pdf` and `image` in `Workspace::referenceKind`. |
+
+Expressions are evaluated on the GUI thread when the index or the `.base` file
+changes. That is fine for vaults of a few thousand notes. Moving it to a worker
+with its own engine is the step to take if that stops being true.
+
+## Properties a base can use
+
+- `file.name`, `file.basename`, `file.path`, `file.folder`, `file.ext`,
+  `file.size`, `file.ctime`, `file.mtime`, `file.tags`, `file.links`
+- `file.hasTag(...)`, `file.inFolder(...)`, `file.hasLink(...)`, `file.hasProperty(...)`
+- `note.key`, or the bare `key` when the name is a valid identifier
+- `formula.name` for a formula defined in the base
+- Helpers: `today()`, `now()`, `date(text)`, `number(x)`, `if(cond, a, b)`,
+  `link(path)`, `list(x)`, `min`, `max`, and the usual JavaScript operators and
+  string and list methods (`contains` works on both).
+
+Dates are JavaScript dates, so `due < today()` works. Subtracting two dates
+gives milliseconds; `days(a - b)` turns that into whole days. A property a
+note lacks is `null`, and JavaScript treats `null` as 0 in `<` and `>`, so
+guard comparisons with the property itself: `due && due < today()`.
+
+Editing a cell for a property no note has yet infers its type from what was
+typed (`5` is a number, `true` a checkbox, `2026-01-05` a date), as the
+property editor does.
+
+## Phases
+
+1. **Engine and table** (this change): YAML reader, query engine, a `.base` tab
+   with a table, click a header to sort, edit a cell to write the front matter,
+   a source view to edit the YAML, and a **New base** command. Tests for the
+   parser, filters, formulas, sorting and cell writes.
+2. **Cards, groups and summaries**: card view with cover images, `groupBy`,
+   column summaries, and changing the view (columns, sort, filters) from the
+   UI, written back to the `.base` file.
+3. **Embeds**: `![[Reading.base]]` and a ```` ```base ```` block inside a note,
+   with `this` naming the note that shows it ("notes that link here").
+4. **Polish**: translations, README, performance on large vaults.

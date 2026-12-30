@@ -79,5 +79,7 @@ HEADERS += src/graphitem.h
 SOURCES += src/graphitem.cpp
 
 HEADERS += src/homestats.h
+HEADERS += src/baseyaml.h src/basequery.h src/baseview.h
+SOURCES += src/baseyaml.cpp src/basequery.cpp src/baseview.cpp
 SOURCES += src/homestats.cpp
 qtHaveModule(pdf): QT += pdf

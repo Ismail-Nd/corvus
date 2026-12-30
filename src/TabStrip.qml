@@ -101,7 +101,7 @@ Rectangle {
     visible: !host.chromeHidden
     opacity: host.chromeOpacity
     function tabLabel(document, name) {
-        return document === host.graphDocument ? qsTr("Graph") : name.replace(/\.(md|markdown)$/i, "");
+        return document === host.graphDocument ? qsTr("Graph") : name.replace(/\.(md|markdown|base)$/i, "");
     }
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft

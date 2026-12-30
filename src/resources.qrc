@@ -8,6 +8,7 @@
         <file>HomeActivity.qml</file>
         <file>HomeToday.qml</file>
         <file>HomePane.qml</file>
+        <file>BasePane.qml</file>
         <file>ReferencePane.qml</file>
         <file>ImageReference.qml</file>
         <file>PdfThumbnail.qml</file>
@@ -140,6 +141,7 @@
         <file alias="icons/list-numbered.svg">icons/list-numbered.svg</file>
         <file alias="icons/quote.svg">icons/quote.svg</file>
         <file alias="icons/table.svg">icons/table.svg</file>
+        <file>icons/base.svg</file>
         <file alias="icons/keyboard.svg">icons/keyboard.svg</file>
         <file alias="icons/link.svg">icons/link.svg</file>
         <file alias="icons/list.svg">icons/list.svg</file>

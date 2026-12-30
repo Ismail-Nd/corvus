@@ -1,4 +1,5 @@
 import QtQuick
+import Corvus.Editor 1.0
 
 // Every command the window offers, in one place: its id, its title (in the
 // interface language), the icon that says what it does, the group the palette
@@ -61,6 +62,9 @@ Item {
     readonly property bool hasPane: hasHost && host.activePane !== null && host.activePane !== undefined
 
     readonly property bool multiplePanes: hasPane && host.workspace.panes.length > 1
+
+    // A BaseView listens to index changes. Only keep one for the duration of creation.
+    Component { id: baseCreator; BaseView {} }
 
     // The commands, grouped. `keys` are portable sequences ("Ctrl+Shift+P");
     // the first is the one shown. `palette: false` keeps a command out of the
@@ -235,6 +239,15 @@ Item {
 
         // VAULT
         { id: "new-note", group: "vault", icon: "file-plus", title: qsTr("New note"), keys: [], owner: "registry", enabled: !hasHost || hasFolder },
+        { id: "new-base", group: "vault", icon: "base", title: qsTr("New base"), keys: [], owner: "registry",
+          enabled: hasFolder && !!library?.rootPath,
+          run: function() {
+              const creator = baseCreator.createObject(registry, { library: registry.library });
+              const path = creator.createBase(registry.library.rootPath, qsTr("Untitled"));
+              creator.destroy();
+              if (path) registry.host.workspace.openFile(Qt.resolvedUrl("file://" + path.split("/").map(encodeURIComponent).join("/")));
+              else registry.host.showToast(qsTr("Could not create the base."));
+          } },
         { id: "new-folder", group: "vault", icon: "folder-plus", title: qsTr("New folder"), keys: [], owner: "registry", enabled: !hasHost || hasFolder },
         { id: "choose-folder", group: "vault", icon: "folder", title: qsTr("Choose notes folder…"), keys: ["Ctrl+Shift+O"], owner: "main" },
         { id: "new-window", group: "vault", icon: "window", title: qsTr("New window"), keys: ["Ctrl+Shift+N"], owner: "main" },
