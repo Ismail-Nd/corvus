@@ -1372,6 +1372,30 @@ private slots:
                           Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QCoreApplication::sendEvent(notes.window, &wheel);
         QTRY_VERIFY(table->property("contentY").toReal() > top + 50);
+        // And a touchpad, which sends pixels in phases.
+        QTest::qWait(600);
+        const qreal before = table->property("contentY").toReal();
+        QElapsedTimer clock;
+        clock.start();
+        const auto swipe = [&](Qt::ScrollPhase phase, int dy) {
+            QWheelEvent event(middle, notes.window->mapToGlobal(middle), QPoint(0, dy), QPoint(0, dy * 2),
+                              Qt::NoButton, Qt::NoModifier, phase, false);
+            event.setTimestamp(ulong(clock.elapsed()) + 100000);
+            QCoreApplication::sendEvent(notes.window, &event);
+        };
+        swipe(Qt::ScrollBegin, 0);
+        for (int i = 0; i < 10; ++i) { swipe(Qt::ScrollUpdate, -20); QTest::qWait(10); }
+        // Pixel for pixel while the fingers are down…
+        QCOMPARE(table->property("contentY").toReal(), before + 200);
+        swipe(Qt::ScrollEnd, 0);
+        // …and a glide once they lift.
+        QTRY_VERIFY(table->property("contentY").toReal() > before + 260);
+        // Ctrl+wheel still zooms.
+        QVERIFY(view->property("fitting").toBool());
+        QWheelEvent zoom(middle, notes.window->mapToGlobal(middle), QPoint(), QPoint(0, 120),
+                         Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(notes.window, &zoom);
+        QTRY_VERIFY(!view->property("fitting").toBool());
     }
 
     // F2 and the palette's Rename note both name the open note in place.

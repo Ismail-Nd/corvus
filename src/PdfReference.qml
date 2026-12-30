@@ -51,7 +51,7 @@ Item {
         if (matchCount)
             reader.searchModel.currentResult = (matchIndex + direction + matchCount) % matchCount;
     }
-    function jump(index) { reader.goToLocation(index, Qt.point(0, 0), 0); }
+    function jump(index) { stopScrolling(); reader.goToLocation(index, Qt.point(0, 0), 0); }
     function copy() { reader.copySelectionToClipboard(); }
     function position() {
         const row = table ? Math.max(0, table.topRow) : page;
@@ -85,70 +85,105 @@ Item {
         value: root.table ? (root.table.contentWidth - root.width) / 2 + root.table.x : 0
         restoreMode: Binding.RestoreNone
     }
-    // Like a browser's PDF viewer: dragging selects text and never pans the
-    // page; the wheel and touchpad scroll it. A dragging Flickable took every
-    // drag that went down a line, so text could only be selected sideways.
+    // Like a browser's PDF viewer: a mouse drag selects text and never pans
+    // the page.
     Binding {
         target: root.table || null
-        property: "interactive"
-        value: false
+        property: "acceptedButtons"
+        value: Qt.NoButton
         when: !!root.table
     }
+    // The page scrolls itself, as the editor does: Qt's Flickable turned a
+    // touchpad swipe into a fraction of the distance and stopped dead when the
+    // fingers lifted. A touchpad moves it pixel for pixel and glides after;
+    // a mouse wheel eases to where it was sent.
     property real wheelTarget: -1
-    function scrollBy(dx, dy, smooth) {
+    property real fingerVelocity: 0
+    property real lastFinger: 0
+    function bounds() {
         const t = table;
-        if (!t) return;
-        const maxY = Math.max(t.originY, t.originY + t.contentHeight - t.height);
-        const maxX = Math.max(t.originX, t.originX + t.contentWidth - t.width);
-        if (dx && !fitting)
-            t.contentX = Math.max(t.originX, Math.min(maxX, t.contentX + dx));
-        if (!dy) return;
-        const from = smooth && wheelTarget >= 0 ? wheelTarget : t.contentY;
-        const to = Math.max(t.originY, Math.min(maxY, from + dy));
-        if (smooth) {
-            wheelTarget = to;
-            glide.running = true;
-        } else {
-            wheelTarget = -1;
-            glide.running = false;
-            t.contentY = to;
+        return { top: t.originY, bottom: Math.max(t.originY, t.originY + t.contentHeight - t.height),
+                 left: t.originX, right: Math.max(t.originX, t.originX + t.contentWidth - t.width) };
+    }
+    function moveTo(y) {
+        const b = bounds();
+        table.contentY = Math.max(b.top, Math.min(b.bottom, y));
+        return table.contentY;
+    }
+    function stopScrolling() { wheelTarget = -1; fingerVelocity = 0; ease.running = false; glide.running = false; }
+    function scrollSideways(dx) {
+        if (!table || fitting || !dx) return;
+        const b = bounds();
+        table.contentX = Math.max(b.left, Math.min(b.right, table.contentX + dx));
+    }
+    FrameAnimation {
+        id: ease
+        onTriggered: {
+            if (!root.table || root.wheelTarget < 0) { running = false; return; }
+            const gap = root.wheelTarget - root.table.contentY;
+            if (Math.abs(gap) < 0.5) { root.moveTo(root.wheelTarget); root.wheelTarget = -1; running = false; return; }
+            root.moveTo(root.table.contentY + gap * (1 - Math.exp(-frameTime / 0.05)));
         }
     }
     FrameAnimation {
         id: glide
         onTriggered: {
-            const t = root.table;
-            if (!t || root.wheelTarget < 0) { running = false; return; }
-            const gap = root.wheelTarget - t.contentY;
-            if (Math.abs(gap) < 0.5) {
-                t.contentY = root.wheelTarget;
-                root.wheelTarget = -1;
-                running = false;
-                return;
+            if (!root.table) { running = false; return; }
+            const before = root.table.contentY;
+            const after = root.moveTo(before + root.fingerVelocity * frameTime);
+            root.fingerVelocity *= Math.exp(-frameTime / 0.33);
+            if (Math.abs(root.fingerVelocity) < 12 || after === before) { root.fingerVelocity = 0; running = false; }
+        }
+    }
+    Timer { id: liftGuess; interval: 70; onTriggered: if (root.fingerVelocity) glide.running = true }
+    Item {
+        objectName: "pdfWheelLayer"
+        anchors.fill: parent
+        z: 5
+        WheelHandler {
+            target: null
+            onWheel: event => {
+                // Ctrl+wheel zooms, as everywhere in Corvus; the rest scrolls.
+                event.accepted = true;
+                if (event.modifiers & Qt.ControlModifier) {
+                    if (root.ready && event.angleDelta.y) root.zoomBy(event.angleDelta.y > 0 ? 1.25 : 0.8);
+                    return;
+                }
+                const t = root.table;
+                if (!t) return;
+                const sideways = event.modifiers & Qt.ShiftModifier;
+                const pixels = event.pixelDelta;
+                if (event.phase === Qt.ScrollEnd) {
+                    liftGuess.stop();
+                    if (Math.abs(root.fingerVelocity) > 60) glide.running = true;
+                    return;
+                }
+                if (pixels.x || pixels.y) {
+                    ease.running = false; glide.running = false; root.wheelTarget = -1;
+                    if (sideways || Math.abs(pixels.x) > Math.abs(pixels.y)) root.scrollSideways(-(pixels.x || pixels.y));
+                    if (!sideways && pixels.y) {
+                        const now = Date.now(), dt = Math.max(1, now - root.lastFinger) / 1000;
+                        root.lastFinger = now;
+                        const v = Math.max(-9000, Math.min(9000, -pixels.y / dt));
+                        root.fingerVelocity = dt > 0.1 ? v : root.fingerVelocity * 0.6 + v * 0.4;
+                        root.moveTo(t.contentY - pixels.y);
+                        // Some touchpads never say when the fingers lift.
+                        if (event.phase === Qt.NoScrollPhase) liftGuess.restart();
+                    }
+                    return;
+                }
+                const notches = (sideways ? (event.angleDelta.y || event.angleDelta.x) : event.angleDelta.y) / 120;
+                if (sideways) { root.scrollSideways(-notches * 60); return; }
+                glide.running = false;
+                root.fingerVelocity = 0;
+                const b = root.bounds();
+                const from = root.wheelTarget >= 0 ? root.wheelTarget : t.contentY;
+                root.wheelTarget = Math.max(b.top, Math.min(b.bottom, from - notches * 110));
+                ease.running = true;
             }
-            // Ease out over ~120 ms regardless of the frame rate.
-            t.contentY += gap * (1 - Math.exp(-frameTime / 0.045));
         }
-    }
-    WheelHandler {
-        target: null
-        acceptedModifiers: Qt.NoModifier
-        onWheel: event => {
-            const pixels = event.pixelDelta;
-            if (pixels.x || pixels.y)
-                root.scrollBy(-pixels.x, -pixels.y, false);
-            else
-                root.scrollBy(-event.angleDelta.x / 120 * 60, -event.angleDelta.y / 120 * 100, true);
-            event.accepted = true;
-        }
-    }
-    WheelHandler {
-        target: null
-        acceptedModifiers: Qt.ShiftModifier
-        onWheel: event => {
-            root.scrollBy(-(event.angleDelta.y || event.angleDelta.x) / 120 * 60, 0, false);
-            event.accepted = true;
-        }
+        // A press anywhere ends a glide; the press itself goes on to the page.
+        TapHandler { gesturePolicy: TapHandler.DragThreshold; onPressedChanged: if (pressed) root.stopScrolling() }
     }
     PdfDocument { id: pdf }
     PdfMultiPageView {
