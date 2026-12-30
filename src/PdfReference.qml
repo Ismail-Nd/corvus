@@ -214,8 +214,7 @@ Item {
     // touchpad swipe into a fraction of the distance and stopped dead when the
     // fingers lifted. A touchpad moves it pixel for pixel and glides after;
     // a mouse wheel eases to where it was sent.
-    // A touchpad's pixels arrive scaled down by the desktop (Omarchy sets
-    // 0.4), which made the page crawl under the fingers.
+    // A touchpad's pixels arrive scaled down by the desktop; see UiTokens.
     property real touchpadScale: 2.5
     property real wheelTarget: -1
     property real fingerVelocity: 0

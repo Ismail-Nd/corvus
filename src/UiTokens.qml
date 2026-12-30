@@ -162,6 +162,9 @@ QtObject {
     readonly property int inset: s(12)
 
     // Motion: only sheets, toasts and the side panels move.
+    // The desktop scales touchpad scrolling down (Omarchy sets 0.4), which
+    // made pages crawl under the fingers; scrolling views undo it.
+    readonly property real touchpadScale: 2.5
     readonly property bool still: appearance.reduceMotion
     function ms(duration) { return still ? 0 : duration; }
     readonly property int enterDuration: ms(200)

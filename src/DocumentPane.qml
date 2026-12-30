@@ -1378,7 +1378,7 @@ Item {
 
                     scrollLinger.restart();
                     if (wheel.pixelDelta.y !== 0)
-                        editorFlick.fingerScroll(wheel.pixelDelta.y, wheel.phase);
+                        editorFlick.fingerScroll(wheel.pixelDelta.y * win.ui.touchpadScale, wheel.phase);
                     else if (wheel.phase === Qt.ScrollEnd)
                         editorFlick.fingersLifted();
                     else if (wheel.phase !== Qt.ScrollBegin)

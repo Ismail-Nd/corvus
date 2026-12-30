@@ -667,7 +667,9 @@ private slots:
         wheel(0, Qt::ScrollBegin);
         for (int i = 0; i < 6; ++i) { wheel(-30, Qt::ScrollUpdate); QTest::qWait(10); }
         const qreal lifted = flick->property("contentY").toReal();
-        QVERIFY2(lifted >= 150, qPrintable(QString::number(lifted)));
+        // Further than the fingers' pixels: the desktop scales those down.
+        QVERIFY2(lifted >= 300 || lifted >= flick->property("contentHeight").toReal() - flick->height() - 1,
+                 qPrintable(QString::number(lifted)));
         wheel(0, Qt::ScrollEnd);
         QTRY_VERIFY(flick->property("contentY").toReal() > lifted + 40);
         auto *glide = findInWindow<QObject *>(pane, "scrollGlide");
@@ -3385,6 +3387,43 @@ private slots:
         auto *reader = findInWindow<QQuickItem *>(pane, "readView");
         QVERIFY(reader);
         QTRY_VERIFY(findInWindow<QQuickItem *>(reader, "propertyChip-status"));
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
+    // Reading mode scrolls with the fingers, undoing the desktop's scaling
+    // down of touchpad pixels, glides after they lift, and eases on a wheel.
+    void scrollsTheReadingViewWithATouchpad() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Long.md");
+        QByteArray body = "# Long\n\n";
+        for (int i = 0; i < 200; ++i) body += "A paragraph of reading, number " + QByteArray::number(i) + ".\n\n";
+        writeFile(path, body);
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok && notes.open(path));
+        notes.window->setProperty("viewMode", "read");
+        auto *reader = findInWindow<QQuickItem *>(notes.pane(), "readView");
+        QVERIFY(reader);
+        QTRY_VERIFY(reader->property("contentHeight").toReal() > reader->height() + 2000);
+        const QPointF at = reader->mapToScene(QPointF(reader->width() / 2, reader->height() / 2));
+        const auto wheel = [&](QPoint pixels, QPoint angle, Qt::ScrollPhase phase) {
+            QWheelEvent event(at, notes.window->mapToGlobal(at), pixels, angle, Qt::NoButton, Qt::NoModifier, phase, false);
+            QCoreApplication::sendEvent(notes.window, &event);
+        };
+        const qreal scale = reader->property("ui").value<QObject *>()->property("touchpadScale").toReal();
+        QVERIFY(scale > 1);
+        wheel({}, {}, Qt::ScrollBegin);
+        for (int i = 0; i < 10; ++i) { wheel(QPoint(0, -20), QPoint(0, -40), Qt::ScrollUpdate); QTest::qWait(10); }
+        const qreal lifted = reader->property("contentY").toReal();
+        QCOMPARE(lifted, 200 * scale);
+        wheel({}, {}, Qt::ScrollEnd);
+        QTRY_VERIFY(reader->property("contentY").toReal() > lifted + 60);
+        auto *glide = findInWindow<QObject *>(reader, "readGlide");
+        QVERIFY(glide);
+        QTRY_VERIFY_WITH_TIMEOUT(!glide->property("running").toBool(), 4000);
+        // A mouse wheel notch eases further down.
+        const qreal before = reader->property("contentY").toReal();
+        wheel({}, QPoint(0, -120), Qt::NoScrollPhase);
+        QTRY_VERIFY(reader->property("contentY").toReal() > before + 80);
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 

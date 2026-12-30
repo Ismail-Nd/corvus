@@ -53,6 +53,76 @@ Flickable {
     }
 
     function focusText() { body.forceActiveFocus() }
+    // Scrolls itself, as the editor does: a touchpad follows the fingers
+    // and glides after, a wheel eases to where it was sent. Qt's Flickable
+    // moved a fraction of a swipe and stopped dead.
+    property real wheelTarget: -1
+    property real fingerVelocity: 0
+    property real fingerTime: 0
+    function scrollTo(y) {
+        const clamped = Math.max(0, Math.min(Math.max(0, contentHeight - height), y));
+        contentY = clamped;
+        return clamped;
+    }
+    function stopScrolling() { wheelTarget = -1; fingerVelocity = 0; wheelEase.running = false; fingerGlide.running = false; }
+    FrameAnimation {
+        id: wheelEase
+        onTriggered: {
+            const gap = reader.wheelTarget - reader.contentY;
+            if (reader.wheelTarget < 0 || Math.abs(gap) < 0.5) {
+                if (reader.wheelTarget >= 0) reader.scrollTo(reader.wheelTarget);
+                reader.wheelTarget = -1;
+                running = false;
+                return;
+            }
+            reader.scrollTo(reader.contentY + gap * (1 - Math.exp(-frameTime / 0.05)));
+        }
+    }
+    FrameAnimation {
+        id: fingerGlide
+        objectName: "readGlide"
+        onTriggered: {
+            const before = reader.contentY;
+            const after = reader.scrollTo(before + reader.fingerVelocity * Math.min(0.05, frameTime));
+            reader.fingerVelocity *= Math.exp(-Math.min(0.05, frameTime) / 0.33);
+            if (Math.abs(reader.fingerVelocity) < 12 || after === before) { reader.fingerVelocity = 0; running = false; }
+        }
+    }
+    Timer { id: liftGuess; interval: 70; onTriggered: if (!reader.ui.still && Math.abs(reader.fingerVelocity) > 60) fingerGlide.running = true }
+    WheelHandler {
+        enabled: !reader.compact
+        target: null
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: event => {
+            if (event.modifiers & Qt.ControlModifier) { event.accepted = false; return; }
+            event.accepted = true;
+            if (event.phase === Qt.ScrollEnd) {
+                liftGuess.stop();
+                if (!reader.ui.still && Math.abs(reader.fingerVelocity) > 60) fingerGlide.running = true;
+                return;
+            }
+            if (event.pixelDelta.y) {
+                const delta = event.pixelDelta.y * reader.ui.touchpadScale;
+                wheelEase.running = false; fingerGlide.running = false; reader.wheelTarget = -1;
+                const now = Date.now(), dt = now - reader.fingerTime;
+                reader.fingerTime = now;
+                const v = Math.max(-9000, Math.min(9000, -delta / Math.max(4, dt) * 1000));
+                reader.fingerVelocity = event.phase === Qt.ScrollBegin || dt > 120 ? v : reader.fingerVelocity * 0.6 + v * 0.4;
+                reader.scrollTo(reader.contentY - delta);
+                if (event.phase === Qt.NoScrollPhase) liftGuess.restart();
+                return;
+            }
+            if (!event.angleDelta.y || event.phase === Qt.ScrollBegin) return;
+            fingerGlide.running = false;
+            reader.fingerVelocity = 0;
+            const from = reader.wheelTarget >= 0 ? reader.wheelTarget : reader.contentY;
+            reader.wheelTarget = Math.max(0, Math.min(Math.max(0, reader.contentHeight - reader.height),
+                                                      from - event.angleDelta.y / 120 * reader.ui.s(110)));
+            if (reader.ui.still) { reader.scrollTo(reader.wheelTarget); reader.wheelTarget = -1; }
+            else wheelEase.running = true;
+        }
+    }
+    TapHandler { onPressedChanged: if (pressed) reader.stopScrolling() }
     function jumpTo(position) {
         if (!position) contentY = 0
         else goTo("0-source-" + position)
