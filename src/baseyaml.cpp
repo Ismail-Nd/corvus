@@ -278,13 +278,27 @@ bool isMap(const QVariant &v) { return v.typeId() == QMetaType::QVariantMap; }
 
 void writeValue(QString &out, const QVariant &value, int indent);
 
+// Keys a base reads as a sentence come first, in this order; any others
+// follow alphabetically, as the map holds them.
+QStringList orderedKeys(const QVariantMap &map) {
+    static const QStringList preferred{"type", "name", "filters", "and", "or", "not", "formulas",
+                                       "properties", "displayName", "order", "sort", "property",
+                                       "direction", "groupBy", "limit", "image", "summaries", "views"};
+    QStringList keys;
+    for (const auto &key : preferred)
+        if (map.contains(key)) keys.append(key);
+    for (auto it = map.cbegin(); it != map.cend(); ++it)
+        if (!preferred.contains(it.key())) keys.append(it.key());
+    return keys;
+}
+
 void writeMap(QString &out, const QVariantMap &map, int indent, bool firstInline) {
     bool first = true;
-    for (auto it = map.cbegin(); it != map.cend(); ++it) {
+    for (const auto &key : orderedKeys(map)) {
         if (!(first && firstInline)) out += QString(indent, ' ');
         first = false;
-        out += scalarText(it.key()) + ':';
-        writeValue(out, it.value(), indent + 2);
+        out += scalarText(key) + ':';
+        writeValue(out, map.value(key), indent + 2);
     }
 }
 
@@ -315,7 +329,10 @@ void writeValue(QString &out, const QVariant &value, int indent) {
             QStringList parts;
             for (const auto &item : list) {
                 QString text = scalarText(item);
-                if (text.contains(',') && !text.startsWith('\'') && !text.startsWith('"')) text = '\'' + text + '\'';
+                static const QRegularExpression flowUnsafe(QStringLiteral("[,\\[\\]{}]"));
+                if (flowUnsafe.match(text).hasMatch() && !text.startsWith('\'') && !text.startsWith('"'))
+                    text = text.contains('\'') ? '"' + QString(text).replace("\\", "\\\\").replace("\"", "\\\"") + '"'
+                                              : '\'' + text + '\'';
                 parts.append(text);
             }
             out += " [" + parts.join(", ") + "]\n";

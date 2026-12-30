@@ -75,9 +75,13 @@ property editor does.
    with a table, click a header to sort, edit a cell to write the front matter,
    a source view to edit the YAML, and a **New base** command. Tests for the
    parser, filters, formulas, sorting and cell writes.
-2. **Cards, groups and summaries**: card view with cover images, `groupBy`,
-   column summaries, and changing the view (columns, sort, filters) from the
-   UI, written back to the `.base` file.
+2. **Editing views and summaries**: columns, sort, grouping, limit, filters,
+   formulas, column names and views changed from the tab and written back to
+   the `.base` file, plus a summary row (Sum, Average, Median, Min, Max,
+   Range, Earliest, Latest, Count, Empty, Filled, Unique, Checked,
+   Unchecked). Summaries cover every row the filters keep, beyond the limit.
+   Writing a change rewrites the file in a fixed key order and drops its
+   comments, as Obsidian does.
 3. **Embeds**: `![[Reading.base]]` and a ```` ```base ```` block inside a note,
    with `this` naming the note that shows it ("notes that link here").
 4. **Polish**: translations, README, performance on large vaults.

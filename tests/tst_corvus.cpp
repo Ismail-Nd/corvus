@@ -975,6 +975,121 @@ private slots:
         QCOMPARE(BaseDefinition::parse(BaseView::starterDefinition()).error, QString());
     }
 
+    void basesSummarizeColumns() {
+        const QVariantList numbers{3.0, QVariant(), 1.0, QString("2"), QString()};
+        QCOMPARE(BaseEngine::summarize("Sum", numbers), QString("6"));
+        QCOMPARE(BaseEngine::summarize("Average", numbers), QString("2"));
+        QCOMPARE(BaseEngine::summarize("Median", numbers), QString("2"));
+        QCOMPARE(BaseEngine::summarize("Min", numbers), QString("1"));
+        QCOMPARE(BaseEngine::summarize("Range", numbers), QString("2"));
+        QCOMPARE(BaseEngine::summarize("Empty", numbers), QString("2"));
+        QCOMPARE(BaseEngine::summarize("Filled", numbers), QString("3"));
+        QCOMPARE(BaseEngine::summarize("Sum", {}), QString("0"));
+        QCOMPARE(BaseEngine::summarize("Average", {QString("x")}), QString());
+        const QVariantList days{QDateTime(QDate(2026, 3, 1), QTime(0, 0)), QDateTime(QDate(2025, 1, 9), QTime(0, 0))};
+        QCOMPARE(BaseEngine::summarize("Earliest", days), QString("2025-01-09"));
+        QCOMPARE(BaseEngine::summarize("Latest", days), QString("2026-03-01"));
+        QCOMPARE(BaseEngine::summarize("Checked", {true, false, true, QVariant()}), QString("2"));
+        QCOMPARE(BaseEngine::summarize("Unchecked", {true, false, true, QVariant()}), QString("2"));
+        QCOMPARE(BaseEngine::summarize("Unique", {QString("a"), QString("a"), QString("b")}), QString("2"));
+        QCOMPARE(BaseEngine::summarize("Nope", numbers), QString());
+    }
+
+    void basesEditTheirViews() {
+        QTemporaryDir dir;
+        const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });
+        writeFile(dir.filePath("Alpha.md"), "---\nstatus: reading\npages: 300\n---\n# Alpha\n");
+        writeFile(dir.filePath("Beta.md"), "---\nstatus: done\npages: 200\n---\n# Beta\n");
+        writeFile(dir.filePath("Gamma.md"), "---\nstatus: reading\npages: 40\n---\n# Gamma\n");
+        const QString basePath = dir.filePath("Books.base");
+        writeFile(basePath, BaseView::starterDefinition().toUtf8());
+        Backend backend;
+        auto *workspace = qobject_cast<Workspace *>(backend.workspace());
+        workspace->setFolder(QUrl::fromLocalFile(dir.path()));
+        NotesLibrary library(workspace);
+        QTRY_COMPARE(library.noteCount(), 3);
+        BaseView view;
+        view.setLibrary(&library);
+        view.setSource(QUrl::fromLocalFile(basePath));
+        QTRY_COMPARE(view.rows().size(), 3);
+        const auto read = [&] {
+            QFile file(basePath);
+            return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+        };
+        const auto ok = [](const QVariantMap &result) {
+            if (!result.value("ok").toBool()) qWarning() << result;
+            return result.value("ok").toBool();
+        };
+        const auto names = [&] {
+            QStringList list;
+            for (const auto &row : view.rows()) list.append(row.toMap()["text"].toStringList().value(0));
+            return list;
+        };
+
+        QVERIFY(ok(view.updateView({{"order", QStringList{"file.name", "note.status", "pages"}},
+                                    {"sort", QVariantList{QVariantMap{{"property", "pages"}, {"direction", "DESC"}}}},
+                                    {"summaries", QVariantMap{{"note.pages", "Sum"}, {"status", "Unique"}}}})));
+        QString text = read();
+        QVERIFY2(text.contains("order: [file.name, status, pages]"), qPrintable(text));
+        QVERIFY2(text.indexOf("type: table") < text.indexOf("order:"), qPrintable(text));
+        QVERIFY(!text.contains("# Which notes")); // comments are not kept
+        QTRY_COMPARE(names(), (QStringList{"Alpha", "Beta", "Gamma"}));
+        QCOMPARE(view.summaries(), (QStringList{"", "2", "540"}));
+        QCOMPARE(view.viewSpec()["order"].toStringList(), (QStringList{"file.name", "note.status", "note.pages"}));
+        QCOMPARE(view.viewSpec()["sort"].toList()[0].toMap()["direction"].toString(), QString("DESC"));
+
+        QVERIFY(ok(view.updateView({{"groupBy", QVariantMap{{"property", "status"}, {"direction", "ASC"}}}, {"limit", 2}})));
+        QTRY_COMPARE(view.groupBy(), QString("note.status"));
+        QTRY_COMPARE(names(), (QStringList{"Beta", "Alpha"}));
+        QCOMPARE(view.total(), 3);
+        QCOMPARE(view.summaries().value(2), QString("540")); // the limit does not shrink summaries
+        QVERIFY(ok(view.updateView({{"groupBy", QVariant()}, {"limit", 0}, {"summaries", QVariantMap()}})));
+        QTRY_VERIFY(view.groupBy().isEmpty());
+        QVERIFY(!read().contains("limit") && !read().contains("summaries") && !read().contains("groupBy"));
+
+        QVERIFY(ok(view.setViewFilters("or", {"status == \"done\"", "pages < 50", " "})));
+        QTRY_COMPARE(view.rows().size(), 2);
+        QCOMPARE(view.viewSpec()["filterMode"].toString(), QString("or"));
+        QCOMPARE(view.viewSpec()["filterItems"].toStringList(), (QStringList{"status == \"done\"", "pages < 50"}));
+        QVERIFY(view.viewSpec()["filtersEditable"].toBool());
+        QVERIFY(ok(view.setViewFilters("and", {})));
+        QTRY_COMPARE(view.rows().size(), 3);
+
+        QVERIFY(ok(view.setFormula("", "half", "pages / 2")));
+        QVERIFY(ok(view.updateView({{"order", QStringList{"file.name", "formula.half"}}})));
+        QTRY_COMPARE(view.rows()[0].toMap()["text"].toStringList().value(1), QString("150"));
+        QVERIFY(ok(view.setFormula("half", "halved", "pages / 2")));
+        QTRY_COMPARE(view.viewSpec()["order"].toStringList(), (QStringList{"file.name", "formula.halved"}));
+        QVERIFY(!view.setFormula("", "bad name", "1")["ok"].toBool());
+        QVERIFY(!view.setFormula("", "halved", "1")["ok"].toBool());
+        QVERIFY(ok(view.setDisplayName("formula.halved", "Half")));
+        QTRY_COMPARE(view.columns()[1].toMap()["name"].toString(), QString("Half"));
+        bool listed = false;
+        for (const auto &column : view.availableColumns())
+            listed = listed || column.toMap()["id"].toString() == "formula.halved";
+        QVERIFY(listed);
+
+        const int views = view.views().size();
+        QVariantMap added = view.addView("cards", "Shelf");
+        QVERIFY(ok(added));
+        QCOMPARE(added["index"].toInt(), views);
+        QTRY_COMPARE(view.viewIndex(), views);
+        QCOMPARE(view.viewType(), QString("cards"));
+        QVERIFY(ok(view.updateView({{"image", "cover"}})));
+        QTRY_COMPARE(view.viewSpec()["image"].toString(), QString("note.cover"));
+        QVERIFY(ok(view.renameView(views, "Bookshelf")));
+        QTRY_COMPARE(view.views().last().toMap()["name"].toString(), QString("Bookshelf"));
+        QVERIFY(ok(view.removeView(views)));
+        QTRY_COMPARE(view.views().size(), views);
+        QVERIFY(view.viewIndex() < views);
+
+        // Everything written reads back without errors.
+        QCOMPARE(BaseDefinition::parse(read()).error, QString());
+        QVERIFY(ok(view.saveSource("views: [")));
+        QTRY_VERIFY(!view.error().isEmpty());
+        QCOMPARE(view.updateView({{"limit", 3}})["error"].toString(), QString("Fix the base in Source first."));
+    }
+
     void homeLargeVault() {
         QTemporaryDir dir;
         const auto cleanup = qScopeGuard([] { QSettings().remove("workspace/folder"); });

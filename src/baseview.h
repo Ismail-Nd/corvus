@@ -31,6 +31,17 @@ class BaseView : public QObject {
     Q_PROPERTY(int imageColumn READ imageColumn NOTIFY resultChanged)
     Q_PROPERTY(int total READ total NOTIFY resultChanged)
     Q_PROPERTY(QString error READ error NOTIFY resultChanged)
+    // The current view as the UI edits it: {name, type, order, sort: [{property,
+    // direction}], groupBy: {property, direction} or null, limit, image,
+    // summaries: {column: name}, filterMode: "and"|"or", filterItems: [text],
+    // filtersEditable}. Column ids are file.x, note.x or formula.x.
+    Q_PROPERTY(QVariantMap viewSpec READ viewSpec NOTIFY definitionChanged)
+    Q_PROPERTY(QVariantList formulas READ formulas NOTIFY definitionChanged)
+    // Every column a view can show: {id, name, group: file|note|formula}.
+    Q_PROPERTY(QVariantList availableColumns READ availableColumns NOTIFY resultChanged)
+    // Per column of `columns`: the summary's value, "" when it has none.
+    Q_PROPERTY(QStringList summaries READ summaries NOTIFY resultChanged)
+    Q_PROPERTY(QStringList summaryNames READ summaryNames CONSTANT)
 public:
     explicit BaseView(QObject *parent = nullptr);
     QObject *library() const;
@@ -55,6 +66,26 @@ public:
     int imageColumn() const;
     int total() const { return m_result.total; }
     QString error() const { return m_loadError.isEmpty() ? m_result.error : m_loadError; }
+    QVariantMap viewSpec() const;
+    QVariantList formulas() const;
+    QVariantList availableColumns() const;
+    QStringList summaries() const { return m_result.summaries; }
+    static QStringList summaryNames() { return BaseEngine::summaryNames(); }
+
+    // Changes to the .base file, each written at once. They return {ok, error};
+    // a base whose YAML does not read must be fixed in Source first.
+    // updateView takes any of viewSpec's keys except the filter ones; null,
+    // "" or 0 removes a key. Sorting from here is saved, unlike sortColumn.
+    Q_INVOKABLE QVariantMap updateView(const QVariantMap &changes);
+    // mode "and" keeps notes matching every item, "or" any of them.
+    Q_INVOKABLE QVariantMap setViewFilters(const QString &mode, const QStringList &items);
+    // Returns {ok, error, index}; the new view becomes the current one.
+    Q_INVOKABLE QVariantMap addView(const QString &type, const QString &name);
+    Q_INVOKABLE QVariantMap removeView(int index);
+    Q_INVOKABLE QVariantMap renameView(int index, const QString &name);
+    // An empty name removes the formula; a changed name renames it.
+    Q_INVOKABLE QVariantMap setFormula(const QString &oldName, const QString &name, const QString &expression);
+    Q_INVOKABLE QVariantMap setDisplayName(const QString &column, const QString &name);
 
     // value: a string, a bool for checkboxes, a list of strings for lists.
     // An empty value removes the property. Returns {ok, error}.
@@ -83,6 +114,8 @@ private:
     void schedule();
     void evaluate();
     void watch();
+    QVariantMap writeRoot(const QVariantMap &root);
+    int currentView() const;
     QPointer<NotesLibrary> m_library;
     QUrl m_source;
     QString m_text, m_loadError, m_sortColumn, m_thisPath;

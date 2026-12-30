@@ -9,6 +9,9 @@
         <file>HomeToday.qml</file>
         <file>HomePane.qml</file>
         <file>BasePane.qml</file>
+        <file>BaseToolbar.qml</file>
+        <file>icons/filter.svg</file>
+        <file>icons/formula.svg</file>
         <file>ReferencePane.qml</file>
         <file>ImageReference.qml</file>
         <file>PdfThumbnail.qml</file>

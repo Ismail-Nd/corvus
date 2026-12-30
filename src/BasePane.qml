@@ -21,6 +21,9 @@ FocusScope {
     readonly property bool cards: base.viewType === "cards"
     readonly property var rows: base.rows
     readonly property var columns: base.columns
+    readonly property var spec: base.viewSpec
+    // Automatic views acquire an explicit order on the first column edit.
+    readonly property var order: spec.order?.length ? spec.order : columns.map(c => c.id)
     readonly property int nameColumn: columns.findIndex(c => c.id === "file.name")
     readonly property bool current: visible && host.activePane === pane
     readonly property int rowHeight: ui.s(36)
@@ -31,6 +34,11 @@ FocusScope {
         objectName: "baseView"
         library: pane.host.library
         source: pane.document.fileUrl
+        onViewIndexChanged: {
+            table.contentX = 0
+            table.positionViewAtBeginning()
+            grid.positionViewAtBeginning()
+        }
     }
 
     function focusEditor() {
@@ -58,13 +66,33 @@ FocusScope {
         if (modifiers & Qt.ControlModifier) workspace.newTab(row.url)
         else workspace.openFile(row.url)
     }
-    function sortBy(id) {
-        if (base.sortColumn !== id) {
-            base.sortAscending = true
-            base.sortColumn = id
-        } else if (base.sortAscending) base.sortAscending = false
-        else base.sortColumn = ""
+    function edit(write) {
+        if (yaml.dirty) {
+            host.showToast(qsTr("Save your Source changes before editing the view."))
+            return false
+        }
+        const result = write()
+        if (!result.ok) host.showToast(result.error)
+        return result.ok
     }
+    function changeView(changes) { return edit(() => base.updateView(changes)) }
+    function sortBy(id, direction) {
+        changeView({sort: direction ? [{property: id, direction: direction}] : []})
+    }
+    function toggleColumn(id) {
+        if (!order.includes(id)) return changeView({order: order.concat([id])})
+        if (order.length > 1) return changeView({order: order.filter(c => c !== id)})
+        return false
+    }
+    function moveColumn(id, step) {
+        const next = order.slice()
+        const at = next.indexOf(id)
+        if (at < 0 || at + step < 0 || at + step >= next.length) return
+        next.splice(at, 1)
+        next.splice(at + step, 0, id)
+        changeView({order: next})
+    }
+    function openSource() { sourceButton.checked = true }
     function setCell(path, id, value) {
         const result = base.setCell(path, id, value)
         if (!result.ok) host.showToast(result.error)
@@ -104,6 +132,86 @@ FocusScope {
         onConfirmed: pane.host.finishTabClose(pane.index)
     }
 
+    IslandMenu {
+        id: columnMenu
+        objectName: "baseColumnMenu"
+        ui: pane.ui
+        property var column: ({})
+        readonly property int position: pane.order.indexOf(column.id)
+        readonly property bool grouped: !!pane.spec.groupBy
+        IslandMenuItem { text: qsTr("Sort ascending"); onTriggered: pane.sortBy(columnMenu.column.id, "ASC") }
+        IslandMenuItem { text: qsTr("Sort descending"); onTriggered: pane.sortBy(columnMenu.column.id, "DESC") }
+        IslandMenuSeparator { ui: pane.ui }
+        IslandMenuItem {
+            visible: pane.spec.groupBy?.property !== columnMenu.column.id
+            text: qsTr("Group by this column")
+            onTriggered: pane.changeView({groupBy: {property: columnMenu.column.id, direction: "ASC"}})
+        }
+        IslandMenuItem {
+            visible: columnMenu.grouped
+            text: qsTr("Remove grouping")
+            onTriggered: pane.changeView({groupBy: null})
+        }
+        IslandMenuItem {
+            text: qsTr("Summary")
+            shortcut: "›"
+            onTriggered: summaryMenu.choose(columnMenu.column.id, columnMenu.x, columnMenu.y)
+        }
+        IslandMenuSeparator { ui: pane.ui }
+        IslandMenuItem { text: qsTr("Rename column"); onTriggered: tools.renameColumn(columnMenu.column) }
+        IslandMenuItem {
+            text: qsTr("Move left")
+            enabled: columnMenu.position > 0
+            onTriggered: pane.moveColumn(columnMenu.column.id, -1)
+        }
+        IslandMenuItem {
+            text: qsTr("Move right")
+            enabled: columnMenu.position >= 0 && columnMenu.position < pane.order.length - 1
+            onTriggered: pane.moveColumn(columnMenu.column.id, 1)
+        }
+        IslandMenuItem {
+            text: qsTr("Hide column")
+            enabled: pane.order.length > 1
+            onTriggered: pane.toggleColumn(columnMenu.column.id)
+        }
+    }
+
+    // The saved names are language-independent, even in a translated view.
+    readonly property var summaryLabels: ({
+        Count: qsTr("Count"), Empty: qsTr("Empty"), Filled: qsTr("Filled"), Unique: qsTr("Unique"),
+        Sum: qsTr("Sum"), Average: qsTr("Average"), Median: qsTr("Median"), Min: qsTr("Min"),
+        Max: qsTr("Max"), Range: qsTr("Range"), Earliest: qsTr("Earliest"), Latest: qsTr("Latest"),
+        Checked: qsTr("Checked"), Unchecked: qsTr("Unchecked")
+    })
+    function summaryLabel(name) { return summaryLabels[name] || name }
+    IslandMenu {
+        id: summaryMenu
+        objectName: "baseSummaryMenu"
+        ui: pane.ui
+        property string column
+        function choose(id, x, y) {
+            column = id
+            popup(pane, x, y)
+        }
+        Instantiator {
+            model: [""].concat(Array.from(base.summaryNames))
+            delegate: IslandMenuItem {
+                required property string modelData
+                ui: pane.ui
+                text: modelData ? pane.summaryLabel(modelData) : qsTr("None")
+                checkable: true
+                checked: (pane.spec.summaries?.[summaryMenu.column] || "") === modelData
+                onTriggered: {
+                    const summaries = Object.assign({}, pane.spec.summaries)
+                    summaries[summaryMenu.column] = modelData
+                    pane.changeView({summaries: summaries})
+                }
+            }
+            onObjectAdded: (index, item) => summaryMenu.insertItem(index, item)
+            onObjectRemoved: (index, item) => summaryMenu.removeItem(item)
+        }
+    }
+
     component Caption: Text {
         font.family: pane.ui.uiFont
         font.pixelSize: pane.ui.body
@@ -118,77 +226,67 @@ FocusScope {
         anchors.leftMargin: pane.ui.gap16
         anchors.rightMargin: pane.ui.gap16
         spacing: pane.ui.gap8
-        RowLayout {
+        GridLayout {
+            id: header
             Layout.fillWidth: true
             Layout.topMargin: pane.ui.gap12
-            spacing: pane.ui.gap8
-            Caption {
+            columnSpacing: pane.ui.gap8
+            rowSpacing: pane.ui.gap8
+            readonly property bool stacked: pane.width < pane.ui.s(690)
+            columns: stacked ? 2 : 3
+            RowLayout {
+                Layout.row: 0
+                Layout.column: 0
                 Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                font.family: pane.ui.headingFont
-                font.pixelSize: pane.ui.s(19)
-                font.weight: Font.DemiBold
-                text: pane.document.fileName.replace(/\.base$/i, "") + (yaml.dirty ? " *" : "")
-            }
-            Caption {
-                visible: !pane.sourceMode && !base.error && pane.width > pane.ui.s(420)
-                text: pane.rows.length < base.total ? qsTr("%1 of %2").arg(pane.rows.length).arg(base.total)
-                    : qsTr("%n notes", "", pane.rows.length)
-                color: pane.ui.muted
-                font.pixelSize: pane.ui.small
-                font.features: pane.ui.tabularNumbers
-            }
-            HomePill {
-                id: viewButton
-                objectName: "baseViewButton"
-                ui: pane.ui
-                Layout.maximumWidth: Math.min(ui.s(200), pane.width * 0.36)
-                visible: !pane.sourceMode && base.views.length > 0
-                readonly property int selected: Math.min(base.viewIndex, base.views.length - 1)
-                text: base.views[selected]?.name || qsTr("View")
-                symbol: "chevron-down"
-                onClicked: views.open()
-                IslandMenu {
-                    id: views
-                    ui: pane.ui
-                    y: viewButton.height + ui.gap4
-                    Instantiator {
-                        model: base.views
-                        delegate: IslandMenuItem {
-                            required property int index
-                            required property var modelData
-                            ui: pane.ui
-                            text: modelData.name
-                            checkable: true
-                            checked: viewButton.selected === index
-                            onTriggered: {
-                                base.viewIndex = index
-                                table.contentX = 0
-                                table.positionViewAtBeginning()
-                                grid.positionViewAtBeginning()
-                            }
-                        }
-                        onObjectAdded: (index, item) => views.insertItem(index, item)
-                        onObjectRemoved: (index, item) => views.removeItem(item)
-                    }
+                spacing: pane.ui.gap8
+                Caption {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    font.family: pane.ui.headingFont
+                    font.pixelSize: pane.ui.s(19)
+                    font.weight: Font.DemiBold
+                    text: pane.document.fileName.replace(/\.base$/i, "") + (yaml.dirty ? " *" : "")
+                }
+                Caption {
+                    visible: !pane.sourceMode && !base.error && pane.width > pane.ui.s(420)
+                    text: pane.rows.length < base.total ? qsTr("%1 of %2").arg(pane.rows.length).arg(base.total)
+                        : qsTr("%n notes", "", pane.rows.length)
+                    color: pane.ui.muted
+                    font.pixelSize: pane.ui.small
+                    font.features: pane.ui.tabularNumbers
                 }
             }
-            HomePill {
-                id: sourceButton
-                objectName: "baseSourceButton"
-                ui: pane.ui
-                text: qsTr("Source")
-                symbol: "code"
-                checkable: true
-                primary: checked
+            BaseToolbar {
+                id: tools
+                owner: pane
+                view: base
+                Layout.row: header.stacked ? 1 : 0
+                Layout.column: header.stacked ? 0 : 1
+                Layout.columnSpan: header.stacked ? 2 : 1
+                Layout.fillWidth: header.stacked
+                visible: !pane.sourceMode
             }
-            HomePill {
-                objectName: "baseSaveButton"
-                ui: pane.ui
-                visible: pane.sourceMode
-                text: qsTr("Save")
-                symbol: "save"
-                onClicked: pane.saveSource()
+            RowLayout {
+                Layout.row: 0
+                Layout.column: header.columns - 1
+                spacing: pane.ui.gap8
+                HomePill {
+                    id: sourceButton
+                    objectName: "baseSourceButton"
+                    ui: pane.ui
+                    text: qsTr("Source")
+                    symbol: "code"
+                    checkable: true
+                    primary: checked
+                }
+                HomePill {
+                    objectName: "baseSaveButton"
+                    ui: pane.ui
+                    visible: pane.sourceMode
+                    text: qsTr("Save")
+                    symbol: "save"
+                    onClicked: pane.saveSource()
+                }
             }
         }
 
@@ -241,7 +339,7 @@ FocusScope {
         Caption {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: !pane.sourceMode && !pane.rows.length
+            visible: !pane.sourceMode && !pane.rows.length && !sheet.visible
             text: base.error ? qsTr("Open Source to fix the base definition.") : qsTr("No notes match this view.")
             color: pane.ui.muted
             horizontalAlignment: Text.AlignHCenter
@@ -252,11 +350,16 @@ FocusScope {
             id: sheet
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: !pane.sourceMode && !pane.cards && pane.rows.length > 0
+            visible: !pane.sourceMode && !pane.cards && pane.columns.length > 0
             clip: true
             readonly property int columnWidth: Math.max(pane.ui.s(154),
                 Math.floor((width - pane.ui.s(56)) / Math.max(1, pane.columns.length)))
             function widthFor(i) { return columnWidth + (i === 0 ? pane.ui.s(56) : 0) }
+            function reveal(item) {
+                if (item.x < table.contentX) table.contentX = item.x
+                else if (item.x + item.width > table.contentX + width)
+                    table.contentX = item.x + item.width - width
+            }
 
             Row {
                 id: headings
@@ -268,32 +371,127 @@ FocusScope {
                         id: heading
                         required property int index
                         required property var modelData
-                        readonly property bool sorted: base.sortColumn === modelData.id
+                        readonly property string direction: pane.spec.sort?.find(s => s.property === modelData.id)?.direction || ""
                         width: sheet.widthFor(index)
                         height: headings.height
                         text: modelData.name
                         hoverEnabled: true
-                        onClicked: pane.sortBy(modelData.id)
+                        onVisualFocusChanged: if (visualFocus) sheet.reveal(heading)
+                        Keys.onReturnPressed: click()
+                        Keys.onEnterPressed: click()
+                        function options() {
+                            const pos = mapToItem(pane, 0, height)
+                            columnMenu.column = modelData
+                            columnMenu.popup(pane, pos.x, pos.y)
+                        }
+                        onClicked: pane.sortBy(modelData.id, direction === "ASC" ? "DESC" : direction ? "" : "ASC")
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier)) {
+                                options()
+                                event.accepted = true
+                            }
+                        }
+                        TapHandler { acceptedButtons: Qt.RightButton; onTapped: heading.options() }
                         background: Rectangle {
                             color: heading.hovered || heading.visualFocus ? pane.ui.hoverStrong : pane.ui.chip
                         }
-                        contentItem: Caption {
-                            leftPadding: pane.ui.gap12
-                            rightPadding: pane.ui.gap8
-                            text: heading.text + (heading.sorted ? (base.sortAscending ? "   ↑" : "   ↓") : "")
-                            color: heading.sorted ? pane.ui.accent : pane.ui.muted
-                            font.weight: Font.DemiBold
-                            font.pixelSize: pane.ui.small
+                        contentItem: RowLayout {
+                            spacing: pane.ui.gap4
+                            Caption {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                leftPadding: pane.ui.gap12
+                                text: heading.text
+                                color: heading.direction ? pane.ui.accent : pane.ui.muted
+                                font.weight: Font.DemiBold
+                                font.pixelSize: pane.ui.small
+                            }
+                            Caption {
+                                visible: !!heading.direction
+                                text: heading.direction === "ASC" ? "↑" : "↓"
+                                color: pane.ui.accent
+                            }
+                            OutlineIconButton {
+                                Layout.rightMargin: pane.ui.gap4
+                                iconName: "chevron-down"
+                                tooltip: qsTr("Column options for %1").arg(heading.text)
+                                iconSize: pane.ui.smallIconSize
+                                iconColor: pane.ui.text
+                                opacity: heading.hovered || heading.visualFocus || hovered || visualFocus ? 1 : 0
+                                onVisualFocusChanged: if (visualFocus) sheet.reveal(heading)
+                                onClicked: heading.options()
+                            }
                         }
                     }
                 }
             }
 
+            Row {
+                id: footer
+                objectName: "baseSummaryRow"
+                anchors.bottom: parent.bottom
+                x: -table.contentX
+                visible: pane.columns.some(c => !!pane.spec.summaries?.[c.id])
+                height: visible ? pane.rowHeight : 0
+                Repeater {
+                    model: footer.visible ? pane.columns : []
+                    delegate: AbstractButton {
+                        id: total
+                        required property int index
+                        required property var modelData
+                        readonly property string summary: pane.spec.summaries?.[modelData.id] || ""
+                        width: sheet.widthFor(index)
+                        height: footer.height
+                        hoverEnabled: true
+                        onVisualFocusChanged: if (visualFocus) sheet.reveal(total)
+                        Keys.onReturnPressed: click()
+                        Keys.onEnterPressed: click()
+                        ToolTip.visible: hovered && !!summary && pane.rows.length < base.total
+                        ToolTip.delay: 450
+                        ToolTip.text: qsTr("Includes all matching notes, even beyond the limit.")
+                        Accessible.name: qsTr("Summary for %1").arg(modelData.name) + " " + label.text + " " + value.text
+                        onClicked: {
+                            const pos = mapToItem(pane, 0, 0)
+                            summaryMenu.choose(modelData.id, pos.x, pos.y - summaryMenu.height)
+                        }
+                        background: Rectangle {
+                            color: total.hovered || total.visualFocus ? pane.ui.hoverStrong : pane.ui.chip
+                        }
+                        contentItem: RowLayout {
+                            spacing: pane.ui.gap8
+                            Caption {
+                                id: label
+                                Layout.leftMargin: pane.ui.gap12
+                                Layout.maximumWidth: total.width * 0.5
+                                text: pane.summaryLabel(total.summary)
+                                font.pixelSize: pane.ui.small
+                                color: pane.ui.muted
+                            }
+                            Caption {
+                                id: value
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.rightMargin: pane.ui.gap8
+                                text: base.summaries[total.index] || ""
+                                font.features: pane.ui.tabularNumbers
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                    }
+                }
+            }
+            Caption {
+                anchors.centerIn: parent
+                visible: !pane.rows.length
+                color: pane.ui.muted
+                text: qsTr("No notes match this view.")
+            }
             ListView {
                 id: table
                 objectName: "baseTable"
                 anchors.fill: parent
                 anchors.topMargin: headings.height
+                anchors.bottomMargin: footer.height
                 clip: true
                 contentWidth: headings.width
                 flickableDirection: Flickable.AutoFlickIfNeeded

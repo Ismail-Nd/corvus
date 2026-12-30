@@ -20,6 +20,7 @@ struct BaseViewSpec {
     bool groupAscending = true;
     int limit = 0;          // 0 keeps every row
     QString image;          // cards: the column whose value is a picture
+    QVariantMap summaries;  // column id -> summary name (Sum, Average, ...)
 };
 
 struct BaseDefinition {
@@ -27,6 +28,7 @@ struct BaseDefinition {
     QList<QPair<QString, QString>> formulas; // name, expression, in file order
     QVariantMap properties; // column id -> {displayName}
     QList<BaseViewSpec> views;
+    QVariantMap root;       // the whole file as read, for writing changes back
     QString error;
 
     static BaseDefinition parse(const QString &yaml);
@@ -50,6 +52,7 @@ struct BaseResult {
     };
     QList<Column> columns;
     QList<Row> rows;
+    QStringList summaries;      // per column: the summary's value, or ""
     int total = 0;              // rows before the view's limit
     QString error;              // the first expression that failed, if any
 };
@@ -64,6 +67,10 @@ public:
     // Formats a value the way a cell shows it.
     static QString display(const QVariant &value);
     static int compare(const QVariant &a, const QVariant &b);
+    // Sum, Average, Median, Min, Max, Range, Earliest, Latest, Count (filled
+    // values), Empty, Filled, Unique, Checked, Unchecked. "" for an unknown name.
+    static QString summarize(const QString &name, const QVariantList &values);
+    static QStringList summaryNames();
 
 private:
     QJSValue compile(const QString &expression, QString *error);

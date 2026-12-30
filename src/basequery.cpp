@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QLocale>
 #include <QRegularExpression>
+#include <QSet>
 #include <algorithm>
 
 namespace {
@@ -248,6 +249,7 @@ BaseDefinition BaseDefinition::parse(const QString &yaml) {
         return base;
     }
     const QVariantMap map = root.toMap();
+    base.root = map;
     base.filters = map.value("filters");
     const QVariantMap formulas = viewMap(map.value("formulas"));
     for (auto it = formulas.cbegin(); it != formulas.cend(); ++it)
@@ -279,6 +281,9 @@ BaseDefinition BaseDefinition::parse(const QString &yaml) {
         view.limit = qMax(0, v.value("limit").toInt());
         const QString image = v.value("image").toString();
         if (!image.trimmed().isEmpty()) view.image = columnId(image);
+        const QVariantMap summaries = viewMap(v.value("summaries"));
+        for (auto it = summaries.cbegin(); it != summaries.cend(); ++it)
+            if (!it.value().toString().isEmpty()) view.summaries.insert(columnId(it.key()), it.value().toString());
         if (view.name.isEmpty()) view.name = view.type == "cards" ? "Cards" : "Table";
         base.views.append(view);
     }
@@ -493,6 +498,18 @@ BaseResult BaseEngine::run(const NoteIndex &index, const BaseDefinition &base, i
         return false;
     });
     result.total = rows.size();
+    // Summaries cover every row the filters keep, not only those within the limit.
+    for (int i = 0; i < columns.size(); ++i) {
+        const QString name = view.summaries.value(columns.at(i)).toString();
+        if (name.isEmpty()) {
+            result.summaries.append(QString());
+            continue;
+        }
+        QVariantList values;
+        values.reserve(rows.size());
+        for (const auto &row : std::as_const(rows)) values.append(row.row.values.at(i));
+        result.summaries.append(summarize(name, values));
+    }
     const int keep = view.limit > 0 ? qMin(view.limit, int(rows.size())) : int(rows.size());
     for (int i = 0; i < keep; ++i) result.rows.append(rows.at(i).row);
     result.error = error;
@@ -549,4 +566,61 @@ int BaseEngine::compare(const QVariant &a, const QVariant &b) {
         return c;
     }();
     return collator.compare(display(a), display(b));
+}
+
+QStringList BaseEngine::summaryNames() {
+    return {"Count", "Empty", "Filled", "Unique", "Sum", "Average", "Median", "Min", "Max",
+            "Range", "Earliest", "Latest", "Checked", "Unchecked"};
+}
+
+QString BaseEngine::summarize(const QString &name, const QVariantList &values) {
+    const QString kind = name.trimmed().toLower();
+    int filled = 0;
+    QSet<QString> unique;
+    QList<double> numbers;
+    QList<QDateTime> dates;
+    int checked = 0, unchecked = 0;
+    for (const auto &value : values) {
+        if (isEmptyValue(value)) continue;
+        ++filled;
+        unique.insert(display(value));
+        switch (value.typeId()) {
+        case QMetaType::Double:
+        case QMetaType::Int:
+        case QMetaType::LongLong: numbers.append(value.toDouble()); break;
+        case QMetaType::QDateTime: dates.append(value.toDateTime()); break;
+        case QMetaType::Bool: (value.toBool() ? checked : unchecked)++; break;
+        case QMetaType::QString: {
+            bool ok = false;
+            const double n = value.toString().toDouble(&ok);
+            if (ok) numbers.append(n);
+            break;
+        }
+        default: break;
+        }
+    }
+    if (kind == "count" || kind == "filled") return QString::number(filled);
+    if (kind == "empty") return QString::number(values.size() - filled);
+    if (kind == "unique") return QString::number(unique.size());
+    if (kind == "checked") return QString::number(checked);
+    if (kind == "unchecked") return QString::number(unchecked + int(values.size()) - filled);
+    if (kind == "earliest" || kind == "latest") {
+        if (dates.isEmpty()) return {};
+        const auto [low, high] = std::minmax_element(dates.cbegin(), dates.cend());
+        return display(kind == "earliest" ? *low : *high);
+    }
+    if (numbers.isEmpty()) return kind == "sum" ? QStringLiteral("0") : QString();
+    std::sort(numbers.begin(), numbers.end());
+    double sum = 0;
+    for (double n : std::as_const(numbers)) sum += n;
+    if (kind == "sum") return display(sum);
+    if (kind == "average") return display(sum / numbers.size());
+    if (kind == "min") return display(numbers.first());
+    if (kind == "max") return display(numbers.last());
+    if (kind == "range") return display(numbers.last() - numbers.first());
+    if (kind == "median") {
+        const int n = numbers.size();
+        return display(n % 2 ? numbers.at(n / 2) : (numbers.at(n / 2 - 1) + numbers.at(n / 2)) / 2);
+    }
+    return {};
 }
