@@ -8,8 +8,8 @@
   </defs>
   <g clip-path="url(#corvus-tile)">
     <rect x="32" y="32" width="448" height="448" fill="#ffd400"/>
-    <g transform="translate(32 32) scale(.7)">
-      <g transform="translate(187 404) scale(.58) translate(-187 -404) rotate(-8 187 438)">
+    <g transform="translate(32 32) scale(.8)">
+      <g transform="translate(187 404) scale(.7) translate(-187 -404) rotate(-8 187 438)">
         <path fill="#0c0b09" d="M149 399 Q186 405 227 400
           C259 397 257 478 226 475 Q188 470 148 477 C117 481 118 395 149 399 Z"/>
         <path fill="#fffaf0" d="M149 405
