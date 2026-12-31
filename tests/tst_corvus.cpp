@@ -796,6 +796,44 @@ private slots:
         QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
     }
 
+    void iconFollowsTheTheme() {
+        const auto cleanup = qScopeGuard([] { QSettings().remove("ui/appearance"); });
+        QFile art(":/icons/corvus-template.svg");
+        QVERIFY(art.open(QIODevice::ReadOnly));
+        const QByteArray original = art.readAll();
+        for (auto role : {"#ffd400", "#0c0b09", "#fffaf0", "#e8711a"})
+            QVERIFY2(original.contains(role), role);
+        // A theme whose colours collide with the template's still lands
+        // every role on its own colour.
+        const QVariantMap clash{{"background", "#0c0b09"}, {"foreground", "#ffd400"}, {"accent", "#fffaf0"}};
+        const QByteArray swapped = ThemeStore::iconSvg(clash, true);
+        QVERIFY(!swapped.contains("@role"));
+        QCOMPARE(swapped.count("#0c0b09"), original.count("#ffd400") + original.count("#e8711a"));
+        QCOMPARE(swapped.count("#ffd400"), original.count("#0c0b09"));
+
+        QTemporaryDir dir;
+        NotesWindow notes(dir.path());
+        QVERIFY(notes.ok);
+        auto *prefs = notes.window->findChild<ThemeStore *>();
+        QVERIFY(prefs);
+        QVERIFY(prefs->presets().contains("saffron"));
+        prefs->set("preset", "saffron");
+        prefs->set("mode", "light");
+        QCOMPARE(prefs->colors().value("background").toString(), "#ffe15c");
+        auto *mark = findInWindow<QQuickItem *>(notes.window, "corvusMark");
+        QVERIFY(mark);
+        const auto light = mark->property("source").toUrl();
+        QVERIFY(light.toString().startsWith("data:image/svg+xml;base64,"));
+        const QByteArray lightSvg = QByteArray::fromBase64(light.toString().section(',', 1).toLatin1());
+        QVERIFY(lightSvg.contains("#ffe15c") && lightSvg.contains("#16130a") && lightSvg.contains("#b8400a"));
+        QTRY_COMPARE(mark->property("status").toInt(), 1);
+        prefs->set("mode", "dark");
+        QVERIFY(mark->property("source").toUrl() != light);
+        QVERIFY(mark->property("source").toUrl().toString() == prefs->icon().toString());
+        QTRY_COMPARE(mark->property("status").toInt(), 1);
+        QVERIFY2(notes.warnings.messages().isEmpty(), qPrintable(notes.warnings.messages().join('\n')));
+    }
+
     void homeWelcome() {
         QTemporaryDir dir;
         NotesWindow notes(dir.path());

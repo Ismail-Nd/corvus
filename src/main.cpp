@@ -45,6 +45,7 @@
 #endif
 #include "cli.h"
 #include "systemtheme.h"
+#include "themestore.h"
 #include "translator.h"
 #include "noteslibrary.h"
 #include "vaultindex.h"
@@ -156,6 +157,8 @@ int main(int argc, char *argv[]) {
     const QString name = instanceName();
     if (single && passToRunningInstance(name, instanceMessage(app.arguments())))
         return 0;
+    // The running app keeps the launcher icon in its theme's colours.
+    ThemeStore::setExportsDesktopIcon(single);
 
     Legacy::migrateUserData();
 

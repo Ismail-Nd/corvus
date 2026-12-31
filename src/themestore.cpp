@@ -5,7 +5,12 @@
 #include <QImage>
 #include <QRandomGenerator>
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlEngine>
@@ -39,6 +44,55 @@ QVariantMap builtIn(const QString &name, bool dark) {
 }
 }
 
+namespace {
+bool exportIcon = false;
+
+// Keep the launcher and window icon in the colours of the theme in use.
+// Each window holds a ThemeStore, so only write when the picture changes.
+void exportDesktopIcon(const QByteArray &svg) {
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                        + "/icons/hicolor/scalable/apps";
+    const QString path = dir + "/corvus.svg";
+    QFile current(path);
+    if (current.open(QIODevice::ReadOnly) && current.readAll() == svg) return;
+    current.close();
+    QDir().mkpath(dir);
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) return;
+    file.write(svg);
+    if (!file.commit()) return;
+    QGuiApplication::setWindowIcon(QIcon(path));
+}
+} // namespace
+
+void ThemeStore::setExportsDesktopIcon(bool on) { exportIcon = on; }
+
+QByteArray ThemeStore::iconSvg(const QVariantMap &colors, bool dark) {
+    static const QByteArray art = [] {
+        QFile file(":/icons/corvus-template.svg");
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }();
+    const QColor page(colors.value("background").toString());
+    const QColor ink(colors.value("foreground").toString());
+    const QColor accent(colors.value("accent").toString());
+    if (!page.isValid() || !ink.isValid() || !accent.isValid()) return art;
+    // On a dark tile the scroll takes the accent and its seal the tile; on a
+    // light one the scroll is near-white paper sealed in the accent.
+    const QString paper = dark ? accent.name() : mix(page, Qt::white, .82);
+    const QString seal = dark ? page.name() : accent.name();
+    // Swap through markers so a new colour never matches a later token.
+    const std::pair<const char *, QString> roles[] = {
+        {"#ffd400", page.name()}, {"#0c0b09", ink.name()}, {"#fffaf0", paper}, {"#e8711a", seal}};
+    QByteArray svg = art;
+    for (int i = 0; i < 4; ++i) svg.replace(roles[i].first, "@role" + QByteArray::number(i) + "@");
+    for (int i = 0; i < 4; ++i) svg.replace("@role" + QByteArray::number(i) + "@", roles[i].second.toLatin1());
+    return svg;
+}
+
+QUrl ThemeStore::icon() const {
+    return QUrl::fromEncoded("data:image/svg+xml;base64," + iconSvg(m_colors, dark()).toBase64());
+}
+
 ThemeStore::ThemeStore(QObject *parent) : QObject(parent) {
     setObjectName("appearance");
 }
@@ -62,7 +116,7 @@ void ThemeStore::setSource(Backend *source) {
 }
 
 QStringList ThemeStore::presets() const {
-    return {"system", "corvus", "ink", "paper", "dusk", "moss", "ember", "glacier", "graphite", "bloom"};
+    return {"system", "corvus", "ink", "paper", "dusk", "moss", "ember", "glacier", "graphite", "bloom", "saffron"};
 }
 
 QVariant ThemeStore::normalized(const QString &key, const QVariant &value) const {
@@ -163,7 +217,10 @@ void ThemeStore::refresh() {
     const bool differs = next != m_colors;
     m_colors = next;
     emit changed();
-    if (differs) emit colorsChanged();
+    if (differs) {
+        emit colorsChanged();
+        if (exportIcon) exportDesktopIcon(iconSvg(m_colors, dark()));
+    }
 }
 
 // Each tab has its own highlighter. A desktop reload also reinitializes it,

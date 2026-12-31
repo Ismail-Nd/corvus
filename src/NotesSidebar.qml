@@ -345,7 +345,8 @@ Rectangle {
                     Image {
                         objectName: "corvusMark"
                         Layout.preferredWidth: ui.s(24); Layout.preferredHeight: ui.s(24)
-                        source: Qt.resolvedUrl("icons/corvus-mark.svg")
+                        // Drawn in the current theme's colours.
+                        source: ui.appearance.icon
                         sourceSize: Qt.size(ui.s(48), ui.s(48))
                         fillMode: Image.PreserveAspectFit
                         smooth: true

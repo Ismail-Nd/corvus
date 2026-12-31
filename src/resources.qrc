@@ -31,6 +31,7 @@
         <file>themes/glacier.json</file>
         <file>themes/graphite.json</file>
         <file>themes/bloom.json</file>
+        <file>themes/saffron.json</file>
         <file>BloomDots.qml</file>
         <file alias="SidebarRow.qml">SidebarRow.qml</file>
         <file alias="SectionHeading.qml">SectionHeading.qml</file>
@@ -64,6 +65,7 @@
         <file>icons/chevron-left.svg</file>
         <file>icons/more.svg</file>
         <file>icons/corvus-mark.svg</file>
+        <file>icons/corvus-template.svg</file>
         <file alias="RightPanel.qml">RightPanel.qml</file>
         <file alias="LinkCard.qml">LinkCard.qml</file>
         <file alias="CommandPalette.qml">CommandPalette.qml</file>

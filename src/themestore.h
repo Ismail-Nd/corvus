@@ -30,6 +30,8 @@ class ThemeStore : public QObject {
     Q_PROPERTY(QStringList accents READ accents NOTIFY changed)
     Q_PROPERTY(bool dark READ dark NOTIFY changed)
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY colorsChanged)
+    // The Corvus icon in this theme's colours, as an SVG data URL.
+    Q_PROPERTY(QUrl icon READ icon NOTIFY colorsChanged)
 
 public:
     explicit ThemeStore(QObject *parent = nullptr);
@@ -56,6 +58,12 @@ public:
     Q_INVOKABLE void set(const QString &key, const QVariant &value);
     Q_INVOKABLE void restoreDefaults();
     Q_INVOKABLE QUrl grainTile() const;
+    QUrl icon() const;
+    // The icon's SVG for a set of theme colours: tile, crow, paper and seal
+    // take the background, foreground, a paper tone and the accent.
+    static QByteArray iconSvg(const QVariantMap &colors, bool dark);
+    // Only the real app writes the themed icon where the desktop finds it.
+    static void setExportsDesktopIcon(bool on);
     Q_INVOKABLE void attach(Backend *document, QObject *quickDocument);
 
 signals:
