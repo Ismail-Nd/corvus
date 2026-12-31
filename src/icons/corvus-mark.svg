@@ -1,7 +1,69 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <title>Corvus</title>
-  <desc>A rounded tile of three stacked, gently tilted layers: cream, lavender and a near-black front page.</desc>
-  <rect x="32" y="32" width="448" height="448" rx="104" fill="#ffe9a7"/>
-  <path fill="#9984f6" d="M32 230Q32 150 112 156L404 180Q480 186 480 262V376A104 104 0 0 1 376 480H136A104 104 0 0 1 32 376Z"/>
-  <path fill="#0c0c12" d="M32 362Q32 292 108 284L400 254Q480 246 480 322V376A104 104 0 0 1 376 480H136A104 104 0 0 1 32 376Z"/>
+  <desc>A crow's talon grips a folded sheet of paper in front of lavender mountains.</desc>
+  <defs>
+    <clipPath id="tile"><rect x="32" y="32" width="448" height="448" rx="104"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="32" y="32" width="448" height="448" fill="#ffe9a7"/>
+    <path fill="#c9bdfb" d="M32 296L112 220L160 258L232 178L300 248L348 208L480 304V480H32Z"/>
+    <path fill="#fff6dc" d="M232 178L256 204L242 200L232 212L220 200L208 202Z"/>
+    <path fill="#fff6dc" d="M112 220L130 237L120 236L112 244L104 236L96 236Z"/>
+    <path fill="#9984f6" d="M32 356L100 302L146 330L206 270L280 340L344 290L404 330L480 286V480H32Z"/>
+    <path fill="#0c0c12" d="M32 428Q150 396 256 408T480 402V480H32Z"/>
+
+    <!-- back toe, behind the paper -->
+    <path d="M304 232Q338 258 338 292" fill="none" stroke="#0c0c12" stroke-width="22" stroke-linecap="round"/>
+    <path fill="#0c0c12" d="M328 290Q330 316 346 332Q352 312 349 292Z"/>
+
+    <!-- folded paper -->
+    <path fill="#fffaf0" d="M146 262L258 286L258 422L146 396Z"/>
+    <path fill="#e8dfc8" d="M258 286L370 254L370 364L346 390L258 422Z"/>
+    <path fill="#fffaf0" d="M370 364L346 390L350 366Z"/>
+    <path fill="none" stroke="#0c0c12" stroke-width="6" stroke-linejoin="round" d="M146 262L258 286L370 254L370 364L346 390L258 422L146 396Z M258 286V422 M370 364L350 366L346 390"/>
+    <path stroke="#0c0c12" stroke-opacity=".25" stroke-width="5" stroke-linecap="round" d="M168 314L236 329M168 338L236 353M168 362L218 373M280 330L346 311M280 354L340 337"/>
+
+    <!-- leg: a scaly shank coming out of layered feathers -->
+    <path fill="#0c0c12" d="M398 104L446 124L328 240L290 226Z"/>
+    <g fill="none" stroke="#3b3654" stroke-width="4" stroke-linecap="round">
+      <path d="M386 126Q404 138 424 141"/>
+      <path d="M370 145Q388 157 407 159"/>
+      <path d="M348 169Q366 181 383 182"/>
+      <path d="M326 193Q344 205 359 205"/>
+    </g>
+    <g fill="#0c0c12" stroke="#ffe9a7" stroke-width="5" stroke-linejoin="round">
+      <path d="M368 10Q350 78 380 132Q420 92 438 14Z"/>
+      <path d="M414 10Q394 98 418 150Q462 104 486 30Z"/>
+      <path d="M452 30Q438 108 458 160Q496 124 510 64Z"/>
+    </g>
+    <g fill="none" stroke="#3b3654" stroke-width="3.5" stroke-linecap="round">
+      <path d="M404 30Q386 80 382 122"/>
+      <path d="M450 30Q426 96 420 140"/>
+      <path d="M484 60Q466 110 460 150"/>
+    </g>
+
+    <!-- front toes, knuckled, wrapping the paper's top edge -->
+    <g fill="none" stroke="#0c0c12" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M300 228L248 222L210 244L194 266"/>
+      <path d="M302 232L276 254L262 284"/>
+      <path d="M310 234L326 252L330 270"/>
+    </g>
+    <g fill="#0c0c12">
+      <circle cx="248" cy="222" r="15"/><circle cx="210" cy="244" r="14"/>
+      <circle cx="276" cy="254" r="15"/>
+      <circle cx="326" cy="252" r="14"/>
+      <circle cx="304" cy="228" r="26"/>
+    </g>
+    <!-- hooked claws on the front of the sheet -->
+    <g fill="#0c0c12">
+      <path d="M182 262Q170 296 190 326Q190 300 206 274Z"/>
+      <path d="M250 282Q244 316 262 342Q264 316 274 292Z"/>
+      <path d="M319 266Q314 294 332 314Q336 294 341 272Z"/>
+    </g>
+    <g fill="none" stroke="#5a5378" stroke-width="3" stroke-linecap="round">
+      <path d="M186 276Q182 292 188 306"/>
+      <path d="M254 296Q252 312 258 324"/>
+      <path d="M323 280Q322 292 327 302"/>
+    </g>
+  </g>
 </svg>
