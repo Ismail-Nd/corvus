@@ -104,64 +104,18 @@ Item {
             width: Math.max(0, Math.min(parent.width * .4, rowTitle.width - rowTitle.implicitWidth))
             height: parent.height - ui.gap6
         }
-        // "You are here" is a wash of accent that starts at the row's
-        // leading edge and fades over half the row, ending in a wiggly
-        // line rather than a straight one.
-        Loader {
-            id: wash
+        // "You are here" is a light wash of accent that starts at the row's
+        // leading edge and fades away over half the row.
+        Rectangle {
             objectName: "currentWash"
-            active: row.current
+            visible: row.current
             width: parent.width * 0.5
             height: parent.height
-            readonly property color tint: ui.accent
-            // A seed from the label keeps the same rim on every repaint.
-            readonly property int seed: {
-                let h = 7
-                for (let i = 0; i < row.label.length; ++i) h = (h * 31 + row.label.charCodeAt(i)) % 2147483646
-                return h + 1
-            }
-            onTintChanged: item?.requestPaint()
-            onSeedChanged: item?.requestPaint()
-            sourceComponent: Canvas {
-                onWidthChanged: requestPaint()
-                onHeightChanged: requestPaint()
-                onPaint: {
-                    const ctx = getContext("2d")
-                    ctx.clearRect(0, 0, width, height)
-                    let state = wash.seed
-                    function random() {
-                        state = state * 16807 % 2147483647
-                        return state / 2147483647
-                    }
-                    const r = ui.radiusSmall
-                    // A soft fade whose far side is a wiggly line: small,
-                    // uneven ripples traced point by point, not a straight cut.
-                    const p1 = random() * 6.28, p2 = random() * 6.28
-                    const wave = Math.max(6, height / (2.6 + random()))
-                    const swing = width * .05
-                    const rimAt = y => width * .9
-                        + swing * Math.sin(y / wave * 6.28 + p1)
-                        + swing * .45 * Math.sin(y / wave * 15.1 + p2)
-                    ctx.beginPath()
-                    ctx.moveTo(r, 0)
-                    for (let y = 0; y <= height; y += 1)
-                        ctx.lineTo(rimAt(y), y)
-                    ctx.lineTo(r, height)
-                    ctx.arcTo(0, height, 0, height - r, r)
-                    ctx.lineTo(0, r)
-                    ctx.arcTo(0, 0, r, 0, r)
-                    ctx.closePath()
-                    // Painted in hairline strips so the fade follows x alone.
-                    ctx.save()
-                    ctx.clip()
-                    ctx.fillStyle = wash.tint
-                    for (let x = 0; x < width; ++x) {
-                        const u = x / width
-                        ctx.globalAlpha = .15 - .13 * Math.pow(u, .7)
-                        ctx.fillRect(x, 0, 1, height)
-                    }
-                    ctx.restore()
-                }
+            radius: parent.radius
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Qt.alpha(ui.accent, 0.16) }
+                GradientStop { position: 1; color: Qt.alpha(ui.accent, 0) }
             }
         }
     }
