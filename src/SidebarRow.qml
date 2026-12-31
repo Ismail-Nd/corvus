@@ -105,17 +105,63 @@ Item {
             height: parent.height - ui.gap6
         }
         // "You are here" is a wash of accent that starts at the row's
-        // leading edge and fades out about a third of the way across.
-        Rectangle {
+        // leading edge and crumbles away about 40% of the way across: solid
+        // at the edge, then broken into uneven grains with a ragged rim.
+        Loader {
+            id: wash
             objectName: "currentWash"
-            visible: row.current
-            width: parent.width * 0.3
+            active: row.current
+            width: parent.width * 0.4
             height: parent.height
-            radius: parent.radius
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: Qt.alpha(ui.accent, 0.28) }
-                GradientStop { position: 1; color: Qt.alpha(ui.accent, 0) }
+            readonly property color tint: ui.accent
+            readonly property int grain: Math.max(2, Math.round(ui.s(2)))
+            // A seed from the label keeps the same grain on every repaint.
+            readonly property int seed: {
+                let h = 7
+                for (let i = 0; i < row.label.length; ++i) h = (h * 31 + row.label.charCodeAt(i)) % 2147483646
+                return h + 1
+            }
+            onTintChanged: item?.requestPaint()
+            onSeedChanged: item?.requestPaint()
+            sourceComponent: Canvas {
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.clearRect(0, 0, width, height)
+                    let state = wash.seed
+                    function random() {
+                        state = state * 16807 % 2147483647
+                        return state / 2147483647
+                    }
+                    const r = ui.radiusSmall
+                    ctx.save()
+                    ctx.beginPath()
+                    ctx.moveTo(r, 0); ctx.lineTo(width, 0); ctx.lineTo(width, height)
+                    ctx.lineTo(r, height); ctx.arcTo(0, height, 0, height - r, r)
+                    ctx.lineTo(0, r); ctx.arcTo(0, 0, r, 0, r)
+                    ctx.closePath()
+                    ctx.clip()
+                    ctx.fillStyle = wash.tint
+                    const step = wash.grain
+                    const p1 = random() * 6.28, p2 = random() * 6.28
+                    for (let y = 0; y < height; y += step) {
+                        const v = y / Math.max(1, height)
+                        // Each line of grains gives out at its own point.
+                        const rim = .72 + .16 * Math.sin(9 * v + p1) + .1 * Math.sin(23 * v + p2) + .08 * (random() - .5)
+                        for (let x = 0; x < width; x += step) {
+                            const u = x / width
+                            if (u > rim) break
+                            const fade = Math.pow(1 - u / rim, 1.25)
+                            // Past the solid edge, grains drop out and vary.
+                            const keep = u < .12 ? 1 : random() < .35 + .75 * fade
+                            if (!keep) continue
+                            ctx.globalAlpha = Math.min(.34, .34 * fade * (.55 + .7 * random()))
+                            ctx.fillRect(x, y, step, step)
+                        }
+                    }
+                    ctx.restore()
+                }
             }
         }
     }
