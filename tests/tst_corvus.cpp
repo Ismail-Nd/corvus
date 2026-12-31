@@ -827,6 +827,39 @@ private slots:
         const QByteArray lightSvg = QByteArray::fromBase64(light.toString().section(',', 1).toLatin1());
         QVERIFY(lightSvg.contains("#ffe15c") && lightSvg.contains("#16130a") && lightSvg.contains("#b8400a"));
         QTRY_COMPARE(mark->property("status").toInt(), 1);
+        // The running app gives each colouring a file of its own and points
+        // the local launcher entry at it, so launchers can't show a stale one.
+        const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+        const QString apps = data + "/icons/hicolor/scalable/apps";
+        const auto unexport = qScopeGuard([data, apps] {
+            ThemeStore::setExportsDesktopIcon(false);
+            QDir(apps).removeRecursively();
+            QFile::remove(data + "/applications/corvus.desktop");
+        });
+        QDir().mkpath(data + "/applications");
+        QFile entry(data + "/applications/corvus.desktop");
+        QVERIFY(entry.open(QIODevice::WriteOnly));
+        entry.write(("[Desktop Entry]\nName=Corvus\nIcon=" + apps + "/corvus.svg\nExec=corvus %f\n").toUtf8());
+        entry.close();
+        ThemeStore::setExportsDesktopIcon(true);
+        auto iconLine = [&] {
+            QFile f(entry.fileName());
+            f.open(QIODevice::ReadOnly);
+            for (const auto &line : f.readAll().split('\n'))
+                if (line.startsWith("Icon=")) return QString::fromUtf8(line.mid(5));
+            return QString();
+        };
+        prefs->set("mode", "dark");
+        const QString darkIcon = iconLine();
+        QVERIFY2(darkIcon.startsWith(apps + "/corvus-") && QFile::exists(darkIcon), qPrintable(darkIcon));
+        QFile darkFile(darkIcon);
+        QVERIFY(darkFile.open(QIODevice::ReadOnly));
+        QCOMPARE(darkFile.readAll(), ThemeStore::iconSvg(prefs->colors(), true));
+        QVERIFY(QFile::exists(apps + "/corvus.svg"));
+        prefs->set("mode", "light");
+        QVERIFY(iconLine() != darkIcon && QFile::exists(iconLine()));
+        QVERIFY(!QFile::exists(darkIcon));
+        QCOMPARE(QDir(apps).entryList({"corvus-*.svg"}, QDir::Files).size(), 1);
         prefs->set("mode", "dark");
         QVERIFY(mark->property("source").toUrl() != light);
         QVERIFY(mark->property("source").toUrl().toString() == prefs->icon().toString());

@@ -2,6 +2,7 @@
 #include "markdownhighlighter.h"
 
 #include <QBuffer>
+#include <QCryptographicHash>
 #include <QImage>
 #include <QRandomGenerator>
 #include <QCoreApplication>
@@ -49,19 +50,44 @@ bool exportIcon = false;
 
 // Keep the launcher and window icon in the colours of the theme in use.
 // Each window holds a ThemeStore, so only write when the picture changes.
+// Launchers cache icons by path, so each colouring also gets a file of its
+// own and a user's local launcher entry is pointed at it.
 void exportDesktopIcon(const QByteArray &svg) {
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-                        + "/icons/hicolor/scalable/apps";
+    const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    const QString dir = data + "/icons/hicolor/scalable/apps";
     const QString path = dir + "/corvus.svg";
-    QFile current(path);
-    if (current.open(QIODevice::ReadOnly) && current.readAll() == svg) return;
-    current.close();
+    const QString name = "corvus-" + QCryptographicHash::hash(svg, QCryptographicHash::Sha1).toHex().left(10) + ".svg";
+    const QString themed = dir + "/" + name;
+    auto write = [&svg](const QString &target) {
+        QFile current(target);
+        if (current.open(QIODevice::ReadOnly) && current.readAll() == svg) return true;
+        current.close();
+        QSaveFile file(target);
+        return file.open(QIODevice::WriteOnly) && file.write(svg) == svg.size() && file.commit();
+    };
     QDir().mkpath(dir);
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly)) return;
-    file.write(svg);
-    if (!file.commit()) return;
+    if (!write(path) || !write(themed)) return;
     QGuiApplication::setWindowIcon(QIcon(path));
+
+    // Only a local entry whose icon already lives beside ours is ours to edit.
+    QFile entry(data + "/applications/corvus.desktop");
+    if (!entry.open(QIODevice::ReadOnly)) return;
+    QList<QByteArray> lines = entry.readAll().split('\n');
+    entry.close();
+    bool changed = false;
+    for (auto &line : lines) {
+        if (!line.startsWith("Icon=" + (dir + "/corvus").toUtf8()) || line == "Icon=" + themed.toUtf8()) continue;
+        line = "Icon=" + themed.toUtf8();
+        changed = true;
+    }
+    if (changed) {
+        QSaveFile file(entry.fileName());
+        if (!file.open(QIODevice::WriteOnly)) return;
+        file.write(lines.join('\n'));
+        if (!file.commit()) return;
+    }
+    for (const auto &old : QDir(dir).entryList({"corvus-*.svg"}, QDir::Files))
+        if (old != name) QFile::remove(dir + "/" + old);
 }
 } // namespace
 
