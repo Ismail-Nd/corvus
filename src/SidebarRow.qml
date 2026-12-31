@@ -92,7 +92,6 @@ Item {
         anchors.bottomMargin: ui.s(2)
         radius: ui.radiusSmall
         color: row.marked || row.keySelected ? ui.selection
-             : row.current ? ui.selected
              : mouse.containsMouse && !row.renaming ? ui.hover : "transparent"
         border.width: row.marked || row.dropTarget ? 2 : row.keySelected ? 1 : 0
         border.color: row.marked || row.dropTarget ? ui.accent : ui.selectionOutline
@@ -105,14 +104,19 @@ Item {
             width: Math.max(0, Math.min(parent.width * .4, rowTitle.width - rowTitle.implicitWidth))
             height: parent.height - ui.gap6
         }
-        // "You are here" carries a 2 px accent edge at the row's leading side.
+        // "You are here" is a wash of accent that starts at the row's
+        // leading edge and fades out about a third of the way across.
         Rectangle {
+            objectName: "currentWash"
             visible: row.current
-            anchors.left: parent.left
-            width: 2
+            width: parent.width * 0.3
             height: parent.height
-            radius: 1
-            color: ui.accent
+            radius: parent.radius
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Qt.alpha(ui.accent, 0.28) }
+                GradientStop { position: 1; color: Qt.alpha(ui.accent, 0) }
+            }
         }
     }
 
