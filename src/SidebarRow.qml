@@ -105,13 +105,13 @@ Item {
             height: parent.height - ui.gap6
         }
         // "You are here" is a wash of accent that starts at the row's
-        // leading edge and fades over about 40% of the row, ending in a
-        // rough, rocky rim rather than a straight line.
+        // leading edge and fades over half the row, ending in a soft,
+        // wavy rim rather than a straight line.
         Loader {
             id: wash
             objectName: "currentWash"
             active: row.current
-            width: parent.width * 0.4
+            width: parent.width * 0.5
             height: parent.height
             readonly property color tint: ui.accent
             // A seed from the label keeps the same rim on every repaint.
@@ -134,29 +134,33 @@ Item {
                         return state / 2147483647
                     }
                     const r = ui.radiusSmall
-                    // A smooth fade whose far side is a broken, rocky rim:
-                    // short jagged steps in and out instead of a straight cut.
+                    // A soft fade whose far side is a wavy rim: a few
+                    // uneven bulges joined by smooth curves, not a straight cut.
+                    const rim = [[width * (.82 + .14 * random()), 0]]
+                    const bulges = 3 + Math.floor(random() * 2)
+                    for (let i = 1; i <= bulges; ++i)
+                        rim.push([width * (.66 + .34 * random()), height * i / bulges])
                     ctx.beginPath()
                     ctx.moveTo(r, 0)
-                    let y = 0
-                    ctx.lineTo(width * (.78 + .16 * random()), 0)
-                    while (y < height) {
-                        y = Math.min(height, y + Math.max(2, height * (.08 + .12 * random())))
-                        ctx.lineTo(width * (.62 + .38 * random()), y)
+                    ctx.lineTo(rim[0][0], 0)
+                    for (let i = 1; i < rim.length; ++i) {
+                        const mid = i < rim.length - 1
+                            ? [(rim[i][0] + rim[i + 1][0]) / 2, (rim[i][1] + rim[i + 1][1]) / 2]
+                            : rim[i]
+                        ctx.quadraticCurveTo(rim[i][0], rim[i][1], mid[0], mid[1])
                     }
                     ctx.lineTo(r, height)
                     ctx.arcTo(0, height, 0, height - r, r)
                     ctx.lineTo(0, r)
                     ctx.arcTo(0, 0, r, 0, r)
                     ctx.closePath()
-                    // Painted in hairline strips: a canvas gradient with
-                    // alpha leaves a dark fringe along the rim.
+                    // Painted in hairline strips so the fade follows x alone.
                     ctx.save()
                     ctx.clip()
                     ctx.fillStyle = wash.tint
                     for (let x = 0; x < width; ++x) {
                         const u = x / width
-                        ctx.globalAlpha = .34 - .27 * Math.pow(u, .8)
+                        ctx.globalAlpha = .22 - .19 * Math.pow(u, .7)
                         ctx.fillRect(x, 0, 1, height)
                     }
                     ctx.restore()
