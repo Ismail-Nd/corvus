@@ -3,7 +3,7 @@
   <desc>A flying crow enters from the left with a sealed paper scroll clasped in its feet.</desc>
   <defs>
     <clipPath id="corvus-tile">
-      <rect x="32" y="32" width="448" height="448" rx="104"/>
+      <rect x="32" y="32" width="448" height="448" rx="90"/>
     </clipPath>
   </defs>
   <g clip-path="url(#corvus-tile)">
