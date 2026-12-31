@@ -105,8 +105,8 @@ Item {
             height: parent.height - ui.gap6
         }
         // "You are here" is a wash of accent that starts at the row's
-        // leading edge and fades over half the row, ending in a soft,
-        // wavy rim rather than a straight line.
+        // leading edge and fades over half the row, ending in a wiggly
+        // line rather than a straight one.
         Loader {
             id: wash
             objectName: "currentWash"
@@ -134,21 +134,18 @@ Item {
                         return state / 2147483647
                     }
                     const r = ui.radiusSmall
-                    // A soft fade whose far side is a wavy rim: a few
-                    // uneven bulges joined by smooth curves, not a straight cut.
-                    const rim = [[width * (.82 + .14 * random()), 0]]
-                    const bulges = 3 + Math.floor(random() * 2)
-                    for (let i = 1; i <= bulges; ++i)
-                        rim.push([width * (.66 + .34 * random()), height * i / bulges])
+                    // A soft fade whose far side is a wiggly line: small,
+                    // uneven ripples traced point by point, not a straight cut.
+                    const p1 = random() * 6.28, p2 = random() * 6.28
+                    const wave = Math.max(6, height / (2.6 + random()))
+                    const swing = width * .05
+                    const rimAt = y => width * .9
+                        + swing * Math.sin(y / wave * 6.28 + p1)
+                        + swing * .45 * Math.sin(y / wave * 15.1 + p2)
                     ctx.beginPath()
                     ctx.moveTo(r, 0)
-                    ctx.lineTo(rim[0][0], 0)
-                    for (let i = 1; i < rim.length; ++i) {
-                        const mid = i < rim.length - 1
-                            ? [(rim[i][0] + rim[i + 1][0]) / 2, (rim[i][1] + rim[i + 1][1]) / 2]
-                            : rim[i]
-                        ctx.quadraticCurveTo(rim[i][0], rim[i][1], mid[0], mid[1])
-                    }
+                    for (let y = 0; y <= height; y += 1)
+                        ctx.lineTo(rimAt(y), y)
                     ctx.lineTo(r, height)
                     ctx.arcTo(0, height, 0, height - r, r)
                     ctx.lineTo(0, r)
@@ -160,7 +157,7 @@ Item {
                     ctx.fillStyle = wash.tint
                     for (let x = 0; x < width; ++x) {
                         const u = x / width
-                        ctx.globalAlpha = .22 - .19 * Math.pow(u, .7)
+                        ctx.globalAlpha = .15 - .13 * Math.pow(u, .7)
                         ctx.fillRect(x, 0, 1, height)
                     }
                     ctx.restore()
